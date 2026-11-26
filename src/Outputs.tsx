@@ -1,0 +1,114 @@
+import { ArrowDownToLine, Box, ClipboardList, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
+import { useState } from 'react'
+import { Drawing } from './Drawing'
+import { fmt, type Design } from './model'
+import { cutCSV, fileSlug, saveDownload, shopCSV } from './project'
+import { groupParts } from './workshop'
+
+export type OutputTab = 'cuts'|'shopping'|'steps'
+type Props = {design:Design; status:string; enabled:boolean; selected:string; select:(id:string)=>void; name:string; tab:OutputTab; setTab:(tab:OutputTab)=>void; unit:'mm'|'cm'}
+export function Outputs({design:d,status,enabled,selected,select,name,tab,setTab,unit}:Props) {
+  const cutGroups=groupParts(d.parts)
+  const newCuts=d.parts.filter(p=>!p.existing).length
+  const boards=d.parts.filter(p=>p.role==='Shelf').length
+  const wall=d.intent.form==='wall'
+  const brackets=d.hardware.filter(h=>h.sku.startsWith('10928-')).length
+  const show=(n:number)=>fmt(unit==='cm'?n/10:n)
+  const [expanded,setExpanded]=useState<string|null>(null)
+  const hasLists=d.issues.length===0
+  const csv=()=>saveDownload(fileSlug(name)+(tab==='cuts'?'-cuts.csv':'-shopping.csv'),tab==='cuts'?cutCSV(d,status):shopCSV(d,status),'text/csv;charset=utf-8')
+  return <aside className="outputs" aria-label="Workshop lists" id="workshop">
+    <section className="panel output-panel">
+      <div className="pane-heading"><span className="pane-icon"><ClipboardList size={18}/></span><div><h2>Workshop</h2><p>Parts, purchases and assembly</p></div></div>
+      <div className="output-tabs" aria-label="Workshop lists">
+        <button aria-pressed={tab==='cuts'} onClick={()=>setTab('cuts')}>Cut list</button>
+        <button aria-pressed={tab==='shopping'} onClick={()=>setTab('shopping')}>Shopping</button>
+        <button aria-pressed={tab==='steps'} onClick={()=>setTab('steps')}>Build steps</button>
+      </div>
+      <div className="output-content">
+        {status!=='Current design'&&<span className="output-status">{status}</span>}
+        {!hasLists&&<p className="empty-copy">Resolve the highlighted constraints to create workshop lists.</p>}
+        {hasLists&&tab==='cuts'&&<>
+          <div className="table-heading"><span>Part <b>({d.parts.length})</b></span><span>Qty</span><span>Finished ({unit})</span></div>
+          {cutGroups.map(({part:p,ids,bays})=>{
+            const active=ids.includes(selected)
+            const open=expanded===p.id
+            return <div className={'cut-item'+(active?' active':'')} key={p.id}>
+              <button className="cut-row" aria-pressed={active} aria-expanded={open} onClick={()=>{select(active?selected:p.id);setExpanded(open?null:p.id)}}>
+                <span><strong>{p.label}</strong><small>{ids.join(', ')}</small></span><span className="qty">{ids.length}</span><span className="cut-dims">{show(p.a)} × {show(p.b)}<small>{p.existing?'Reuse':show(p.t)+' '+unit+' thick'}</small></span>
+              </button>
+              {open&&<div className="row-detail">
+                <p>{p.material}{bays.length?' · Bay '+bays.map(n=>n+1).join(', '):''}</p>
+                {ids.length>1&&<div className="instance-buttons">{ids.map(id=><button key={id} aria-pressed={id===selected} onClick={()=>select(id)}>{id}</button>)}</div>}
+                <p>{p.grain==='Either'?'Rotation allowed':'Grain '+p.grain.toLowerCase()} · {p.edges}</p>
+                {(p.blankA!==p.a||p.blankB!==p.b)&&<p>Saw blank {show(p.blankA)} × {show(p.blankB)} {unit}</p>}
+                <p>{p.drilling}</p>
+              </div>}
+            </div>
+          })}
+          <div className="table-total"><span>Boards to cut</span><strong>{newCuts}</strong></div>
+        </>}
+        {hasLists&&tab==='shopping'&&<>
+          <div className="buy-list">
+            {d.purchases.map(p=><div key={p.sku} className="buy-row"><div><strong>{p.name}</strong><small>{p.required} {p.unit} required{p.supplied?' · '+p.supplied+' in kit':''}{p.note?' · '+p.note:''}</small></div><span>{p.sku==='WALL-UNKNOWN'?'Select':p.packs?p.packs+' '+(p.packs===1?'pack':'packs'):'In kit'}{p.packs>0&&<small>{p.pack} {p.unit}/pack</small>}</span></div>)}
+          </div>
+          {d.runs.map(run=><p className="hint track-cut" key={run.id}>Run {run.id} · cut four profiles to {fmt(run.length)} mm.</p>)}
+          <details className="disclosure sheet-disclosure"><summary>Check sheet layout <Layers size={15}/></summary><SheetLayouts design={d}/></details>
+        </>}
+        {hasLists&&tab==='steps'&&<div className="steps-list">{d.steps.map((step,n)=><details className="step" key={step.title} open={n===0||undefined}>
+          <summary><span>{n+1}</span>{step.title}</summary>
+          <Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware.map(id=>d.hardware.find(h=>h.id===id)?.id??id)} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/>
+          <p>{step.text}</p>
+          {step.newParts.length>0&&<p className="step-ids">{step.newParts.map(id=><button key={id} onClick={()=>select(id)}>{id}</button>)}</p>}
+          <StepHardware design={d} ids={step.hardware}/>
+        </details>)}</div>}
+      </div>
+      <div className="output-footer">
+        {tab==='steps'?<button className="button" disabled={!enabled} onClick={()=>window.print()}><Printer size={15}/> Print workshop plan</button>:<button className="button" disabled={!enabled} onClick={csv}><ArrowDownToLine size={15}/> Download {tab==='cuts'?'cut':'shopping'} CSV</button>}
+      </div>
+    </section>
+    <section className="panel bill-panel">
+      <h3>{wall?'Materials at a glance':'Build summary'}</h3>
+      {hasLists&&<>
+        <div><span className="summary-icon wood-icon"><Layers size={16}/></span><span><strong>{wall?d.intent.material.name:'Shelf boards'}</strong><small>{wall?d.intent.material.thickness+' mm panel stock':'Base and top counted separately'}</small></span><b>{wall?newCuts:boards}</b></div>
+        <div><span className="summary-icon"><Wrench size={16}/></span><span><strong>{wall?'Wall brackets':'Door leaves'}</strong><small>{wall?'Element System Ina':'Hinged or sliding fronts'}</small></span><b>{wall?brackets:d.doors.length}</b></div>
+      </>}
+      {!hasLists&&<p className="empty-copy">Materials appear for a feasible design.</p>}
+      <button className="text-button" onClick={()=>setTab(tab==='shopping'?'cuts':'shopping')}><Package size={15}/>{tab==='shopping'?'View cut list':'View shopping list'} <span aria-hidden>→</span></button>
+    </section>
+  </aside>
+}
+
+function StepHardware({design,ids}:{design:Design;ids:string[]}) {
+  const grouped=new Map<string,{name:string;parts:Set<string>;qty:number}>()
+  for (const unit of design.hardware.filter(h=>ids.includes(h.id))) {
+    const item=grouped.get(unit.sku)??{name:design.purchases.find(p=>p.sku===unit.sku)?.name??unit.sku,parts:new Set<string>(),qty:0}
+    unit.partIds.forEach(id=>item.parts.add(id))
+    item.qty++
+    grouped.set(unit.sku,item)
+  }
+  return grouped.size>0&&<ul className="step-fittings">{[...grouped.values()].map(h=><li key={h.name}>{h.qty} × {h.name} ({[...h.parts].join(', ')})</li>)}</ul>
+}
+
+function SheetLayouts({design:d}:{design:Design}) {
+  return <div className="layouts">{d.sheets.map((s,n)=><figure key={n}>
+    <svg viewBox={'0 0 '+s.length+' '+s.width} role="img" aria-label={'Sheet '+(n+1)+' feasible cut layout'}>
+      <rect width={s.length} height={s.width} fill="#edf2fb" stroke="#a2b4d2" strokeWidth="8"/>
+      {s.placements.map(p=><g key={p.id}><rect x={p.x} y={p.y} width={p.a} height={p.b} fill="#d6b48b" stroke="#946b47" strokeWidth="3"/><text x={p.x+12} y={p.y+Math.min(55,p.b*.77)} fontSize={Math.min(45,p.b*.5,p.a/(p.id.length+1))}>{p.id}{p.rotated?' ↻':''}</text></g>)}
+    </svg>
+    <figcaption>Sheet {n+1} · {s.material} · {s.t} mm · {s.length} × {s.width} mm</figcaption>
+  </figure>)}</div>
+}
+export function PrintPlan({design:d,name,room,status}:{design:Design;name:string;room:string;status:string}) {
+  return <article className="print-plan" aria-label="Workshop printout">
+    <header><p>Boardform workshop plan</p><h1>{name}</h1><p>{d.label} · {status}{room?' · '+room:''}</p>{d.provisional.map(p=><p key={p}>{p}</p>)}</header>
+    <section><h2><Ruler size={16}/> Dimensioned views</h2><div className="print-views"><Drawing design={d} view="front"/><Drawing design={d} view="side"/></div>{d.doors.length>0&&<Drawing design={d} view="assembly" fronts="open"/>}</section>
+    <section><h2><Layers size={16}/> Cut list</h2><table><thead><tr><th>IDs / Bay</th><th>Part / Stock</th><th>Qty</th><th>Finished / Blank (mm)</th><th>Finish and machining</th></tr></thead><tbody>
+      {groupParts(d.parts).map(({part:p,ids,bays})=><tr key={p.id}><td>{ids.join(', ')}<br/>{bays.map(b=>'Bay '+(b+1)).join(', ')}</td><td>{p.label}<br/>{p.material}</td><td>{ids.length}</td><td>{p.a} × {p.b} × {p.t}<br/>{p.existing?'Reuse':p.blankA+' × '+p.blankB}</td><td>{p.grain}; {p.edges}. {p.drilling}</td></tr>)}
+    </tbody></table></section>
+    <section><h2><Box size={16}/> Shopping list</h2><table><thead><tr><th>Item</th><th>SKU</th><th>Need</th><th>In kit</th><th>Pack size</th><th>Buy</th></tr></thead><tbody>
+      {d.purchases.map(p=><tr key={p.sku}><td>{p.name}</td><td>{p.sku}</td><td>{p.required} {p.unit}</td><td>{p.supplied}</td><td>{p.pack}</td><td>{p.sku==='WALL-UNKNOWN'?'Select to suit wall':p.packs}</td></tr>)}
+    </tbody></table>{d.runs.map(run=><p key={run.id}>Run {run.id} · cut four profiles to {fmt(run.length)} mm.</p>)}<SheetLayouts design={d}/></section>
+    <section><h2><Wrench size={16}/> Assembly</h2>{d.steps.map((step,n)=><div className="print-step" key={step.title}><h3>{n+1}. {step.title}</h3><p>{step.text}</p><p>{step.newParts.join(', ')}</p><StepHardware design={d} ids={step.hardware}/><Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/></div>)}</section>
+  </article>
+}

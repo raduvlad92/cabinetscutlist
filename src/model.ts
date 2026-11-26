@@ -1,0 +1,104 @@
+export type Style = 'none' | 'hinged' | 'sliding'
+export type Lock = 'width' | 'height' | 'depth' | 'bays' | 'levels' | 'doors'
+export type Priority = 'dimensions' | Lock
+export type Mode = 'manual' | 'target' | 'auto'
+export type Shelf = {
+  id: string
+  width: number
+  depth: number
+  y: number
+  fixed?: boolean
+  reuse?: boolean
+  reuseThickness?: number
+  cutDepth?: number
+}
+export type BayRule = { mode?: Mode; levels?: number; omit?: string[]; positions?: Record<string, number>; itemHeight?: number }
+export type Intent = {
+  form: 'wall' | 'case'
+  width: number
+  height: number
+  depth: number
+  shelves: Shelf[]
+  spacing: number
+  nextId: number
+  bays: number
+  bayRules: Record<number, BayRule>
+  mode: Mode
+  levels: number
+  back: boolean
+  doors: Style
+  scope: 'all' | number
+  handing: 'left' | 'right'
+  leaves: 'auto' | 1 | 2
+  slidingMount: 'auto' | 'continuous' | 'partitioned'
+  locks: Lock[]
+  priority: Priority
+  space: { width: number; height: number; depth: number; swing: number }
+  material: { name: string; thickness: number; back: number; density: number; stockLength: number; stockWidth: number; grain: boolean; edge: number; kerf: number; trim: number }
+  rules: { span: number; wallSpan: number; overhang: number; load: number; fit: number; itemHeight: number; hand: number; itemDepth: number; access: number; grid: number; brace: 'rail' | 'wall'; substrate: 'unknown' | 'timber'; doorWidth: number; increment: number }
+}
+export type Project = { version: 1; name: string; room: string; intent: Intent }
+export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door'
+export type Box = { x: number; y: number; z: number; w: number; h: number; d: number }
+export type Part = {
+  id: string; label: string; role: Role; bay: number | null; shelfId?: string;
+  box: Box; a: number; b: number; blankA: number; blankB: number; t: number; material: string;
+  grain: string; edges: string; drilling: string; existing?: boolean
+}
+export type Supply = { sku: string; name: string; pack: number; unit: string; note?: string }
+export type Hardware = { id: string; sku: string; partIds: string[]; suppliedBy?: string; box?: Box; note?: string; assemblyOnly?: boolean }
+export type Purchase = Supply & { required: number; supplied: number; packs: number }
+export type Issue = { field?: Lock; part: string; actual: number | string; limit: number | string; reason: string; unit?: string }
+export type Bay = { id: number; x: number; width: number; shelfDepth: number; openings: { y: number; height: number; depth: number }[]; access?: number; opening?: number }
+export type Door = { id: string; run: number; lane: number; hand?: 'left' | 'right'; mass: number; openX: number; travel: number; angle: number; pivot: number }
+export type Run = { id: number; x: number; width: number; access: number; length: number; openLeft: number; openRight: number; ids: string[] }
+export type Step = { title: string; text: string; newParts: string[]; hardware: string[]; visible: string[] }
+export type Sheet = { material: string; length: number; width: number; t: number; placements: { id: string; x: number; y: number; a: number; b: number; rotated: boolean }[] }
+export type Design = {
+  intent: Intent; label: string; parts: Part[]; hardware: Hardware[]; purchases: Purchase[];
+  bays: Bay[]; doors: Door[]; runs: Run[]; steps: Step[]; sheets: Sheet[];
+  issues: Issue[]; provisional: string[]; notes: string[];
+  width: number; height: number; depth: number; clearWidth: number; clearHeight: number; caseDepth: number; levels: number
+}
+export type Option = { design: Design; changes: { key: string; from: string | number; to: string | number; unit: string }[]; released: Lock[] }
+export type Result = { requested: Design; options: Option[]; conditional: Option[] }
+export const defaultIntent: Intent = {
+  form: 'wall', width: 800, height: 1000, depth: 250, shelves: [{ id: 'S01', width: 800, depth: 250, y: 1200 }],
+  spacing: 320, nextId: 2, bays: 1, bayRules: {}, mode: 'manual', levels: 3, back: false, doors: 'none', scope: 'all',
+  handing: 'left', leaves: 'auto', slidingMount: 'auto', locks: [], priority: 'dimensions',
+  space: { width: 0, height: 0, depth: 0, swing: 0 },
+  material: { name: 'Birch plywood', thickness: 18, back: 6, density: 680, stockLength: 2440, stockWidth: 1220, grain: true, edge: 0, kerf: 3, trim: 5 },
+  rules: { span: 850, wallSpan: 650, overhang: 100, load: 16, fit: 1, itemHeight: 0, hand: 0, itemDepth: 0, access: 0, grid: 0, brace: 'rail', substrate: 'unknown', doorWidth: 500, increment: 1 }
+}
+export const defaultProject: Project = { version: 1, name: 'Untitled project', room: '', intent: defaultIntent }
+export const round = (n: number) => Math.round(n * 1000) / 1000
+export const fmt = (n: number) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 3, useGrouping: false }).format(n)
+export const nextShelfId = (n: number) => 'S' + String(n).padStart(2, '0')
+export const parseLength = (value: string, unit: 'mm' | 'cm' = 'mm') => {
+  const match = value.trim().match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(mm|cm)?$/i)
+  if (!match) return null
+  const number = round(Number(match[1].replace(',', '.')) * ((match[2]?.toLowerCase() ?? unit) === 'cm' ? 10 : 1))
+  return Number.isFinite(number) && Math.abs(number) <= 100000 ? number : null
+}
+export function addShelf(i: Intent, source?: Shelf): Intent {
+  const top = [...i.shelves].sort((a,b) => b.y - a.y)[0]
+  const reference = source ?? top
+  return { ...i, mode: i.form === 'case' ? 'manual' : i.mode, shelves: [...i.shelves, {
+    id: nextShelfId(i.nextId), width: reference?.width ?? i.width, depth: reference?.depth ?? i.depth,
+    y: (reference?.y ?? (i.form === 'wall' ? 1200 - i.spacing : i.material.thickness)) + i.spacing,
+    fixed: reference?.fixed
+  }], nextId: i.nextId + 1 }
+}
+export function frameProject(i: Intent, doors: Style, reuse: boolean): Intent {
+  if (i.form === 'case') return { ...i, doors }
+  const shelves = [...i.shelves].sort((a,b) => a.y - b.y)
+  const t = i.material.thickness
+  const bottom = shelves[0]?.y ?? 0
+  const width = Math.max(...shelves.map(s => s.width), i.width)
+  const depth = Math.max(...shelves.map(s => s.depth), i.depth)
+  return {
+    ...i, form: 'case', doors, width: width + (reuse ? 2 * t : 0), depth: depth + (reuse && doors !== 'none' ? 71 + Math.max(0, 2*(t-18)) : 0),
+    height: Math.max(1000, (shelves.at(-1)?.y ?? bottom) - bottom + 320 + 220 + t * 2),
+    mode: 'manual', shelves: shelves.map(s => ({ ...s, y: round(320 + s.y - bottom), fixed: true, reuse, reuseThickness: reuse ? t : undefined }))
+  }
+}
