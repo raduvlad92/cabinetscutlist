@@ -54,19 +54,23 @@ type Props = {
   project:Project; update:(patch:Partial<Intent>)=>void; metadata:(patch:Partial<Project>)=>void;
   updateShelf:(id:string,patch:Partial<Shelf>)=>void; add:(id?:string)=>void; remove:(id:string)=>void;
   selected:Shelf|undefined; select:(s:string)=>void; convert:(doors:Style)=>void; unit:Unit; missing:Reporter;
-  design:Design; bay:number; setBay:(bay:number)=>void
+  design:Design; bay:number; setBay:(bay:number)=>void; resolvedBays:number
 }
 const modes = <><option value="manual">Manual positions</option><option value="target">Target count</option><option value="auto">Auto fit items</option></>
-export function Controls({project,update,metadata,updateShelf,add,remove,selected,select,convert,unit,missing,design,bay,setBay}:Props) {
+export function Controls({project,update,metadata,updateShelf,add,remove,selected,select,convert,unit,missing,design,bay,setBay,resolvedBays}:Props) {
   const i=project.intent
   const wall=i.form==='wall'
   const [all,setAll]=useState(false)
   const [active,setActive]=useState<'size'|'shelves'|'doors'>('size')
-  const toggleLock=(lock:Lock)=>update({locks:i.locks.includes(lock)?i.locks.filter(l=>l!==lock):[...i.locks,lock]})
+  const toggleLock=(lock:Lock)=>{
+    const locks=i.locks.includes(lock)?i.locks.filter(l=>l!==lock):[...i.locks,lock]
+    // Locking an Auto bay count fixes the count currently shown.
+    update(lock==='bays'&&i.bayMode==='auto'&&!i.locks.includes(lock)?{locks,bayMode:'set',bays:resolvedBays}:{locks})
+  }
   const field = (label:string,key:'width'|'height'|'depth'|'bays'|'levels',unitValue:Unit|''=unit) => <NumberField label={label} value={i[key]} onChange={v=>update({[key]:v})} unit={unitValue} missing={missing} lock={i.locks.includes(key)} onLock={()=>toggleLock(key)}/>
   const config=i.bayRules[bay]??{}
   const bayRule=(patch:Partial<BayRule>)=>update({bayRules:{...i.bayRules,[bay]:{...config,...patch}}})
-  const bayCount=Math.max(1,Math.min(12,Math.floor(i.bays)))
+  const bayCount=i.bayMode==='auto'?Math.max(1,resolvedBays):Math.max(1,Math.min(12,Math.floor(i.bays)))
   const chooseStyle=(doors:Style)=> wall&&doors!=='none'?convert(doors):update({doors})
   const moveWall=(patch:Partial<Shelf>)=>{
     if (!selected) return
@@ -83,6 +87,19 @@ export function Controls({project,update,metadata,updateShelf,add,remove,selecte
     })
     else updateShelf(selected.id,{y})
   }
+  const below=selected?[...i.shelves].filter(s=>s.y<selected.y||s.y===selected.y&&s.id<selected.id).sort((a,b)=>b.y-a.y)[0]:undefined
+  const spacingField=selected&&below&&<NumberField label={'Spacing above '+below.id} value={(bayCount>1&&!all?positions:selected.y)-(bayCount>1&&!all?config.positions?.[below.id]??below.y:below.y)} onChange={v=>{
+    const base=bayCount>1&&!all?config.positions?.[below.id]??below.y:below.y
+    if(wall) update({spacing:v,shelves:i.shelves.map(s=>s.id===selected.id?{...s,y:base+v}:s)})
+    else setElevation(base+v)
+  }} unit={unit} missing={missing}/>
+  const spaceEvenly=()=>{
+    const t=i.material.thickness
+    const order=[...i.shelves].sort((a,b)=>a.y-b.y)
+    const pitch=(i.height-2*t+t)/(order.length+1)
+    const ys=new Map(order.map((s,n)=>[s.id,Math.round(t+pitch*(n+1))]))
+    update({mode:'manual',shelves:i.shelves.map(s=>({...s,y:ys.get(s.id)!})),bayRules:Object.fromEntries(Object.entries(i.bayRules).map(([n,b])=>[n,{...b,positions:undefined}]))})
+  }
   return <aside className="controls panel" aria-label="Project controls" data-active={active}>
     <div className="pane-heading"><span className="pane-icon"><Settings2 size={17}/></span><div><h2>Configure</h2><p>{wall?'Wall shelf dimensions':'Cabinet dimensions and parts'}</p></div></div>
     <div className="controls-content">
@@ -95,7 +112,9 @@ export function Controls({project,update,metadata,updateShelf,add,remove,selecte
           </FieldGrid>
           <NumberField label="Mounting height" value={selected.y} onChange={y=>moveWall({y})} unit={unit} missing={missing}/>
           <p className="hint">Measured from the floor to the top of the board.</p>
-          {i.shelves.length>1&&<><NumberField label="New shelf spacing" value={i.spacing} onChange={spacing=>update({spacing})} unit={unit} missing={missing}/><Toggle label="Edit all wall shelves" checked={all} onChange={()=>setAll(!all)}/></>}
+          {spacingField}
+          {i.shelves.length>1&&!below&&<NumberField label="Spacing for the next shelf" value={i.spacing} onChange={spacing=>update({spacing})} unit={unit} missing={missing}/>}
+          {i.shelves.length>1&&<Toggle label="Edit all wall shelves" checked={all} onChange={()=>setAll(!all)}/>}
         </section>}
         <section className="controls-group shelf-group">
           <div className="section-title"><h3>Wall shelves</h3><span className="counter">{i.shelves.length}</span></div>
@@ -120,7 +139,8 @@ export function Controls({project,update,metadata,updateShelf,add,remove,selecte
         </section>
         <section className="controls-group case-size">
           <div className="section-title"><h3>Structure</h3><span className="counter">{Math.max(0,bayCount-1)} dividers</span></div>
-          <FieldGrid>{field('Bays','bays','')}<div className="counter-buttons"><button className="button square" aria-label="Remove divider" disabled={bayCount<=1} onClick={()=>update({bays:bayCount-1,scope:i.scope!=='all'&&i.scope>=bayCount-1?'all':i.scope})}>−</button><button className="button square" aria-label="Add divider" disabled={bayCount>=12} onClick={()=>update({bays:bayCount+1})}><Plus size={17}/></button></div></FieldGrid>
+          <FieldGrid><NumberField label="Bays" value={i.bayMode==='auto'?bayCount:i.bays} onChange={bays=>update({bays,bayMode:'set'})} unit="" missing={missing} lock={i.locks.includes('bays')} onLock={()=>toggleLock('bays')}/><div className="counter-buttons"><button className="button square" aria-label="Remove divider" disabled={bayCount<=1} onClick={()=>update({bays:bayCount-1,bayMode:'set',scope:i.scope!=='all'&&i.scope>=bayCount-1?'all':i.scope})}>−</button><button className="button square" aria-label="Add divider" disabled={bayCount>=12} onClick={()=>update({bays:bayCount+1,bayMode:'set'})}><Plus size={17}/></button></div></FieldGrid>
+          <Toggle label="Auto bay count" checked={i.bayMode==='auto'} onChange={()=>update(i.bayMode==='auto'?{bayMode:'set',bays:bayCount}:{bayMode:'auto',locks:i.locks.filter(l=>l!=='bays')})} detail={i.bayMode==='auto'?'Fewest bays within shelf span and door limits':'Dividers as entered'}/>
           <Toggle label="Back panel" checked={i.back} onChange={()=>update({back:!i.back})} detail={i.back?i.material.back+' mm applied plywood':i.rules.brace==='rail'?'Rear bracing rails':'Wall-restraint bracing'}/>
         </section>
         <section className="controls-group case-shelf-controls">
@@ -141,6 +161,7 @@ export function Controls({project,update,metadata,updateShelf,add,remove,selecte
             {selected&&<>
               {bayCount>1&&<Toggle label="Edit elevation across bays" checked={all} onChange={()=>setAll(!all)}/>}
               <NumberField label="Shelf elevation" value={bayCount>1&&!all?positions:selected.y} onChange={setElevation} unit={unit} missing={missing}/>
+              {spacingField}
               {!selected.reuse&&<>
                 <Toggle label="Fixed shelf joints" checked={!!selected.fixed} onChange={()=>updateShelf(selected.id,{fixed:!selected.fixed})}/>
                 <details className="disclosure"><summary>Shelf depth override <ChevronDown size={14}/></summary>
@@ -152,7 +173,7 @@ export function Controls({project,update,metadata,updateShelf,add,remove,selecte
               {bayCount>1&&<Toggle label={'Include in bay '+(bay+1)} checked={!config.omit?.includes(selected.id)} onChange={()=>bayRule({omit:config.omit?.includes(selected.id)?config.omit.filter(id=>id!==selected.id):[...config.omit??[],selected.id]})}/>}
               <div className="inline-actions"><button onClick={()=>add(selected.id)}><Copy size={13}/> Duplicate</button><button onClick={()=>remove(selected.id)}><Trash2 size={13}/> Remove</button></div>
             </>}
-            <button className="button add-button" disabled={i.shelves.length>=100} onClick={()=>add()}><Plus size={16}/> Add shelf</button>
+            <div className="shelf-actions"><button className="button add-button" disabled={i.shelves.length>=100} onClick={()=>add()}><Plus size={16}/> Add shelf</button>{i.shelves.length>1&&<button className="button" onClick={spaceEvenly}>Space evenly</button>}</div>
           </div>}
         </section>
         <section className="controls-group case-doors">

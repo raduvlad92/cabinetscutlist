@@ -2,7 +2,7 @@ import { profiles, recipe, type Profiles } from './catalogue'
 import { fmt, round, type Bay, type Box, type Design, type Hardware, type Intent, type Issue, type Lock, type Option, type Part, type Result, type Role } from './model'
 import { assembly, layout, purchases } from './workshop'
 
-type Patch = Partial<Pick<Intent, 'width' | 'height' | 'depth' | 'bays' | 'levels' | 'doors' | 'shelves' | 'bayRules' | 'slidingMount'>>
+type Patch = Partial<Pick<Intent, 'width' | 'height' | 'depth' | 'bays' | 'bayMode' | 'levels' | 'doors' | 'shelves' | 'bayRules' | 'slidingMount'>>
 type Repair = { patch: Patch; locks: Lock[] }
 type Candidate = { intent: Intent; design: Design; repairs: Repair[]; released: Lock[] }
 const EPS = 0.001
@@ -25,11 +25,11 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
   const d: Design = {
     intent: i, label: i.form === 'wall' ? 'Wall shelves' : i.doors === 'none' ? 'Open bookcase' : 'Cabinet',
     parts: [], hardware: [], purchases: [], bays: [], doors: [], runs: [], steps: [], sheets: [], issues: [], provisional: [], notes: [],
-    width: W, height: H, depth: D, clearWidth: clearW, clearHeight: clearH, caseDepth: bodyD, levels: 0
+    width: W, height: H, depth: D, clearWidth: clearW, clearHeight: clearH, caseDepth: bodyD, levels: 0, bayCount: 0
   }
   const repairs: Repair[] = []
   const issue = (part: string, actual: Issue['actual'], limit: Issue['limit'], reason: string, field?: Lock, unit = 'mm') => d.issues.push({ part, actual, limit, reason, field, unit })
-  const suggest = (patch: Patch, ...locks: Lock[]) => repairs.push({ patch, locks })
+  const suggest = (patch: Patch, ...locks: Lock[]) => repairs.push({ patch: patch.bays === undefined ? patch : { ...patch, bayMode: 'set' }, locks })
   const down = (n: number) => round(Math.floor((n + EPS) / r.increment) * r.increment)
   const up = (n: number) => round(Math.ceil((n - EPS) / r.increment) * r.increment)
   const bound = (key: 'width'|'height'|'depth', value: number, min: number, max: number, part: string) => {
@@ -102,17 +102,23 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
       }
       const x = round((d.width - s.width) / 2)
       const offsets = Array.from({ length: count }, (_, n) => round(end + n * (s.width - 2 * end) / (count - 1)))
-      add(s.id, 'Shelf', 'Wall shelf', box(x, s.y - t, 0, s.width, t, s.depth), s.width, s.depth, {
+      // Every board's rear edge sits on the wall plane (z = overall depth), so shallower boards stand off less.
+      const back = d.depth
+      add(s.id, 'Shelf', 'Wall shelf', box(x, s.y - t, back - s.depth, s.width, t, s.depth), s.width, s.depth, {
         shelfId: s.id, drilling: 'Underside: transfer bracket holes at centres ' + offsets.map(fmt).join(', ') + ' mm from left; bracket heels at rear.'
       })
       offsets.forEach((offset, n) => {
         const id = s.id + '-K' + (n+1)
-        const b = box(x + offset - 10, s.y - t - bracket.height, s.depth - bracket.depth, 20, bracket.height, bracket.depth)
+        const b = box(x + offset - 10, s.y - t - bracket.height, back - bracket.depth, 20, bracket.height, bracket.depth)
         hw(id, bracket.sku, [s.id], { box: b })
         many(id+'-W', wallSku, [s.id], bracket.wallHoles, { note: 'Transfer fixing holes from bracket against wall.' })
         many(id+'-B', 'BOARD-SCREW', [s.id], bracket.boardHoles)
       })
-      if (count > 2) d.notes.push(s.id + ' uses ' + count + ' brackets for the selected span and load.')
+      if (count > 2) {
+        const bySpan = 1 + Math.ceil((s.width - 2 * end - EPS) / r.wallSpan)
+        const reason = bySpan >= count ? 'supports may be at most ' + fmt(r.wallSpan) + ' mm apart with ' + fmt(end) + ' mm end overhang' : fmt(round(load)) + ' kg board and load exceeds ' + 2 * bracket.kg + ' kg on two ' + bracket.sku + ' brackets'
+        d.notes.push(s.id + ' at ' + fmt(s.width) + ' mm needs ' + count + ' brackets because ' + reason + '. Extra bracket' + (count > 3 ? 's' : '') + ' at ' + offsets.slice(1, -1).map(fmt).join(', ') + ' mm from the left end (all centres ' + offsets.map(fmt).join(', ') + ' mm).')
+      }
     }
     for (const shelf of d.parts) {
       for (const other of d.parts.filter(other => other.id !== shelf.id)) {
@@ -134,7 +140,10 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
     bound('width', W, 2 * t + 80, space.width || Infinity, 'Case')
     bound('height', H, 2 * t + 80, space.height || Infinity, 'Case')
     bound('depth', D, Math.max(90, 3 * t) + (i.back ? m.back : 0), space.depth || Infinity, 'Case')
-    const bays = i.bays
+    const auto = i.bayMode === 'auto' ? autoBays(i, p) : null
+    const bays = auto ? auto.count : i.bays
+    d.bayCount = bays
+    if (auto && auto.count > 1) d.notes.push('Bays (Auto): ' + auto.count + ' — ' + auto.reasons.join('; ') + '. ' + (auto.count - 1 === 1 ? 'A centred full-depth partition divides' : (auto.count - 1) + ' equally spaced full-depth partitions divide') + ' the case into ' + auto.count + ' clear openings of ' + fmt(round((clearW - (auto.count - 1) * t) / auto.count)) + ' mm.')
     if (!Number.isInteger(bays) || bays < 1 || bays > MAX_BAYS) {
       issue('Bays', bays, '1–' + MAX_BAYS, 'Enter a whole bay count.', 'bays', '')
       suggest({ bays: Math.max(1,Math.min(MAX_BAYS,Math.round(bays))) }, 'bays')
@@ -149,7 +158,7 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
         const tooWide = bayWidth > upperSpan
         issue('Bay 1 clear span', round(bayWidth), tooWide ? upperSpan : minBay, tooWide ? 'Side-supported shelves need an intermediate support.' : 'Bay too narrow for this recipe.', tooWide ? 'width' : 'bays')
         const n = tooWide ? Math.ceil((W - t) / (upperSpan + t)) : Math.floor((W - t) / (minBay + t))
-        if (n >= 1 && n <= MAX_BAYS) suggest({ bays: n }, 'bays')
+        if (n >= 1 && n <= MAX_BAYS && n !== bays) suggest({ bays: n }, 'bays')
         suggest({ width: tooWide ? down(bays * (upperSpan + t) + t) : up(bays * (minBay + t) + t) }, 'width')
       }
       const jointZ = (from:number,to:number) => {
@@ -221,7 +230,7 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
           const maxH = Math.min(end.height, (end.mass-hinge.fittingMass)*1e9/(Math.max(1,pick.width)*t*m.density))
           suggest({ height: bH < 200 ? up(200+2*t+hinge.top+hinge.bottom) : down(maxH+2*t+hinge.top+hinge.bottom) }, 'height')
         }
-        if (pick.count === 2 && i.leaves === 'auto') d.notes.push('Bay '+(bay.id+1)+' uses a hinged pair to meet leaf limits.')
+        if (pick.count === 2 && i.leaves === 'auto') d.notes.push('Bay '+(bay.id+1)+' uses a hinged pair: one leaf would be '+fmt(widths[0].width)+' mm wide, over the '+fmt(round(maxWidth))+' mm '+(swingCap - t < cap ? 'measured swing room' : maxWidth === hinge.maxWidth ? 'hinge leaf limit' : 'leaf width preference')+'.')
         bay.opening = bay.width
         bay.access = Math.max(0, bay.width - pick.count * 12)
         if (bay.access < r.access) {
@@ -248,14 +257,16 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
           bores.forEach((bore,j)=>hw(id+'-P-'+(j+1),hinge.plate,[id,mount],{
             box:box(hand==='left'?bay.x:bay.x+bay.width-3,bore+t+hinge.bottom-16,hinge.plateOffset+t-8,3,32,16),assemblyOnly:true
           }))
-          many(id+'-SC','HINGE-SCREW',[id,mount],count*4)
+          many(id+'-PS','HINGE-SCREW',[mount],count*2,{note:'Mounting plate screws'})
+          many(id+'-CS','HINGE-SCREW',[id],count*2,{note:'Hinge cup screws'})
           hw(id+'-PULL','PULL',[id])
         }
       }
       if (i.doors === 'sliding' && frontBays.length) {
         const continuous = i.scope === 'all' && i.slidingMount !== 'partitioned' && (clearW <= slide.maxTrack || i.slidingMount === 'continuous')
         const runs = continuous ? [{ x:t, width:clearW, bays:frontBays }] : frontBays.map(b => ({ x:b.x, width:b.width, bays:[b] }))
-        if (runs.length > 1) d.notes.push(runs.length+' separate track runs use '+runs.length*2+' leaves with divider mounting faces.')
+        if (runs.length > 1) d.notes.push(runs.length+' separate track runs use '+runs.length*2+' leaves and '+runs.length+' SlideLine kits, with the partitions as mounting faces.')
+        else if (frontBays.length > 1) d.notes.push('One continuous track runs across '+frontBays.length+' bays; the divider'+(frontBays.length>2?'s are':' is')+' set back behind both lanes and does not split the doors.')
         if (t < slide.minT || t > slide.maxT) issue('Sliding front',t,slide.minT+'–'+slide.maxT,'Front thickness does not fit the supported lane layout.','doors')
         for (const [j, run] of runs.entries()) {
           const number = j+1
@@ -485,9 +496,10 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
       if (['Side','Back','Divider','Door'].includes(part.role) && part.blankA>stockL) suggest({height:down(H-(part.blankA-stockL))},'height')
       if (['Top','Base','Back'].includes(part.role) && (part.role==='Back' ? part.blankB>stockW : part.blankA>stockL)) suggest({width:down(W-(part.role==='Back' ? part.blankB-stockW : part.blankA-stockL))},'width')
       if (['Shelf','Top','Base','Side','Divider'].includes(part.role) && part.blankB>stockW) suggest({depth:down(D-(part.blankB-stockW))},'depth')
-      if (['Shelf','Door','Brace rail'].includes(part.role) && baysCanGrow(i)) suggest({bays:i.bays+1},'bays')
+      if (['Shelf','Door','Brace rail'].includes(part.role) && d.bayCount < MAX_BAYS) suggest({bays:d.bayCount+1},'bays')
     }
   }
+  d.label = d.parts.length ? !d.parts.some(p => p.role === 'Side') ? 'Wall shelves' : d.parts.some(p => p.role === 'Door') ? 'Cabinet' : 'Open bookcase' : d.label
   if (complete && !d.issues.length) {
     d.sheets = layout(d.parts,m)
     d.purchases = purchases(d.hardware,d.sheets)
@@ -495,7 +507,39 @@ function evaluate(i: Intent, p: Profiles, complete = false): Candidate {
   }
   return { intent:i, design:d, repairs, released:[] }
 }
-const baysCanGrow = (i: Intent) => i.bays < MAX_BAYS
+
+/** Fewest bays that keep each clear shelf span, sliding run and hinged opening inside its limits. */
+export function autoBays(i: Intent, p: Profiles = profiles): { count: number; reasons: string[] } {
+  const { material: m, rules: r, space } = i
+  const t = m.thickness
+  const clearW = i.width - 2 * t
+  const clearH = i.height - 2 * t
+  const front = i.doors !== 'none' && i.scope === 'all'
+  const mass = (w: number, h: number, fittings: number) => w * h * t * m.density / 1e9 + fittings
+  const checks: { reason: (n: number) => string; ok: (bay: number, n: number) => boolean }[] = [
+    { reason: () => 'the ' + fmt(round(clearW)) + ' mm clear width exceeds the ' + fmt(r.span) + ' mm shelf span between supports', ok: bay => bay <= r.span + EPS }
+  ]
+  if (front && i.doors === 'sliding' && i.slidingMount !== 'continuous') {
+    const s = p.slide
+    checks.push({ reason: () => 'one ' + fmt(round(clearW)) + ' mm run exceeds the ' + fmt(s.maxTrack) + ' mm maximum ' + s.sku + ' track, so the run becomes adjacent pairs', ok: (bay, n) => n > 1 || bay <= s.maxTrack + EPS })
+    checks.push({ reason: () => 'a pair across one run would exceed the ' + s.maxMass + ' kg leaf limit', ok: (bay, n) => {
+      const run = n > 1 ? bay : clearW
+      return mass((run - 2 * s.end + s.overlap) / 2, clearH - s.drop, s.fittingMass) <= s.maxMass + EPS
+    } })
+  }
+  if (front && i.doors === 'hinged') {
+    const h = p.hinge
+    const leaf = Math.min(h.maxWidth, r.doorWidth, (space.swing || Infinity) - t)
+    const leaves = i.leaves === 'auto' ? 2 : i.leaves
+    if (leaf > 100) checks.push({ reason: () => 'hinged leaves are limited to ' + fmt(round(leaf)) + ' mm, so ' + (leaves === 2 ? 'a pair' : 'one leaf') + ' cannot cover the opening', ok: bay => (bay - 2 * h.side - (leaves - 1) * h.meeting) / leaves <= leaf + EPS })
+  }
+  const failed = checks.filter(c => !c.ok(clearW, 1))
+  for (let n = 1; n <= MAX_BAYS; n++) {
+    const bay = (clearW - (n - 1) * t) / n
+    if (checks.every(c => c.ok(bay, n))) return { count: n, reasons: failed.map(c => c.reason(n)) }
+  }
+  return { count: 1, reasons: [] }
+}
 
 function changes(a: Intent, b: Intent): Option['changes'] {
   const result: Option['changes'] = []
@@ -512,7 +556,13 @@ function changes(a: Intent, b: Intent): Option['changes'] {
       }
     }
   } else {
-    for (const key of fields) add(key,a[key],b[key],['width','height','depth'].includes(key)?'mm':'')
+    for (const key of fields) {
+      if (key === 'bays' && a.bayMode === 'auto') {
+        if (b.bayMode === 'set') add('bays','Auto',b.bays)
+        continue
+      }
+      add(key,a[key],b[key],['width','height','depth'].includes(key)?'mm':'')
+    }
     for (const key of new Set([...Object.keys(a.bayRules),...Object.keys(b.bayRules)].map(Number))) {
       const old = a.bayRules[key]
       const next = b.bayRules[key]
@@ -525,7 +575,7 @@ function changes(a: Intent, b: Intent): Option['changes'] {
 }
 
 function signature(i: Intent) {
-  return JSON.stringify([i.width,i.height,i.depth,i.bays,i.levels,i.doors,i.slidingMount,i.shelves,i.bayRules])
+  return JSON.stringify([i.width,i.height,i.depth,i.bays,i.bayMode,i.levels,i.doors,i.slidingMount,i.shelves,i.bayRules])
 }
 
 function compare(a: number[], b: number[]) {

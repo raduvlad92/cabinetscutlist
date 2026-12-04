@@ -30,12 +30,12 @@ export function Outputs({design:d,status,enabled,selected,select,name,tab,setTab
         {!hasLists&&<p className="empty-copy">Resolve the highlighted constraints to create workshop lists.</p>}
         {hasLists&&tab==='cuts'&&<>
           <div className="table-heading"><span>Part <b>({d.parts.length})</b></span><span>Qty</span><span>Finished ({unit})</span></div>
-          {cutGroups.map(({part:p,ids,bays})=>{
+          {cutGroups.map(({part:p,ids,bays,label})=>{
             const active=ids.includes(selected)
             const open=expanded===p.id
             return <div className={'cut-item'+(active?' active':'')} key={p.id}>
               <button className="cut-row" aria-pressed={active} aria-expanded={open} onClick={()=>{select(active?selected:p.id);setExpanded(open?null:p.id)}}>
-                <span><strong>{p.label}</strong><small>{ids.join(', ')}</small></span><span className="qty">{ids.length}</span><span className="cut-dims">{show(p.a)} × {show(p.b)}<small>{p.existing?'Reuse':show(p.t)+' '+unit+' thick'}</small></span>
+                <span><strong>{label}</strong><small>{ids.join(', ')}</small></span><span className="qty">{ids.length}</span><span className="cut-dims">{show(p.a)} × {show(p.b)}<small>{p.existing?'Reuse':show(p.t)+' '+unit+' thick'}</small></span>
               </button>
               {open&&<div className="row-detail">
                 <p>{p.material}{bays.length?' · Bay '+bays.map(n=>n+1).join(', '):''}</p>
@@ -50,14 +50,14 @@ export function Outputs({design:d,status,enabled,selected,select,name,tab,setTab
         </>}
         {hasLists&&tab==='shopping'&&<>
           <div className="buy-list">
-            {d.purchases.map(p=><div key={p.sku} className="buy-row"><div><strong>{p.name}</strong><small>{p.required} {p.unit} required{p.supplied?' · '+p.supplied+' in kit':''}{p.note?' · '+p.note:''}</small></div><span>{p.sku==='WALL-UNKNOWN'?'Select':p.packs?p.packs+' '+(p.packs===1?'pack':'packs'):'In kit'}{p.packs>0&&<small>{p.pack} {p.unit}/pack</small>}</span></div>)}
+            {d.purchases.map(p=><div key={p.sku} className="buy-row"><div><strong>{p.name}</strong><small>{p.required} {p.unit} required{p.supplied?' · '+p.supplied+' in kit':''}{p.note?' · '+p.note:''}</small>{p.rule&&<small className="buy-rule">{p.rule}</small>}</div><span>{p.sku==='WALL-UNKNOWN'?'Select':p.packs?p.packs+' '+(p.packs===1?'pack':'packs'):'In kit'}{p.packs>0&&<small>{p.pack} {p.unit}/pack</small>}</span></div>)}
           </div>
           {d.runs.map(run=><p className="hint track-cut" key={run.id}>Run {run.id} · cut four profiles to {fmt(run.length)} mm.</p>)}
           <details className="disclosure sheet-disclosure"><summary>Check sheet layout <Layers size={15}/></summary><SheetLayouts design={d}/></details>
         </>}
         {hasLists&&tab==='steps'&&<div className="steps-list">{d.steps.map((step,n)=><details className="step" key={step.title} open={n===0||undefined}>
           <summary><span>{n+1}</span>{step.title}</summary>
-          <Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware.map(id=>d.hardware.find(h=>h.id===id)?.id??id)} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/>
+          {step.visible.length||step.hardware.length?<Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/>:<SheetLayouts design={d}/>}
           <p>{step.text}</p>
           {step.newParts.length>0&&<p className="step-ids">{step.newParts.map(id=><button key={id} onClick={()=>select(id)}>{id}</button>)}</p>}
           <StepHardware design={d} ids={step.hardware}/>
@@ -102,13 +102,13 @@ function SheetLayouts({design:d}:{design:Design}) {
 export function PrintPlan({design:d,name,room,status}:{design:Design;name:string;room:string;status:string}) {
   return <article className="print-plan" aria-label="Workshop printout">
     <header><p>Boardform workshop plan</p><h1>{name}</h1><p>{d.label} · {status}{room?' · '+room:''}</p>{d.provisional.map(p=><p key={p}>{p}</p>)}</header>
-    <section><h2><Ruler size={16}/> Dimensioned views</h2><div className="print-views"><Drawing design={d} view="front"/><Drawing design={d} view="side"/></div>{d.doors.length>0&&<Drawing design={d} view="assembly" fronts="open"/>}</section>
+    <section><h2><Ruler size={16}/> Dimensioned views</h2><div className="print-views"><Drawing design={d} view="front" fronts={d.doors.length?'hidden':'closed'}/><Drawing design={d} view="side"/><Drawing design={d} view="plan" fronts="open"/><Drawing design={d} view="assembly" fronts={d.doors.length?'open':'closed'}/></div>{d.notes.length>0&&<ul className="print-notes">{d.notes.map(n=><li key={n}>{n}</li>)}</ul>}</section>
     <section><h2><Layers size={16}/> Cut list</h2><table><thead><tr><th>IDs / Bay</th><th>Part / Stock</th><th>Qty</th><th>Finished / Blank (mm)</th><th>Finish and machining</th></tr></thead><tbody>
-      {groupParts(d.parts).map(({part:p,ids,bays})=><tr key={p.id}><td>{ids.join(', ')}<br/>{bays.map(b=>'Bay '+(b+1)).join(', ')}</td><td>{p.label}<br/>{p.material}</td><td>{ids.length}</td><td>{p.a} × {p.b} × {p.t}<br/>{p.existing?'Reuse':p.blankA+' × '+p.blankB}</td><td>{p.grain}; {p.edges}. {p.drilling}</td></tr>)}
+      {groupParts(d.parts).map(({part:p,ids,bays,label})=><tr key={p.id}><td>{ids.join(', ')}<br/>{bays.map(b=>'Bay '+(b+1)).join(', ')}</td><td>{label}<br/>{p.material}</td><td>{ids.length}</td><td>{p.a} × {p.b} × {p.t}<br/>{p.existing?'Reuse':p.blankA+' × '+p.blankB}</td><td>{p.grain}; {p.edges}. {p.drilling}</td></tr>)}
     </tbody></table></section>
     <section><h2><Box size={16}/> Shopping list</h2><table><thead><tr><th>Item</th><th>SKU</th><th>Need</th><th>In kit</th><th>Pack size</th><th>Buy</th></tr></thead><tbody>
       {d.purchases.map(p=><tr key={p.sku}><td>{p.name}</td><td>{p.sku}</td><td>{p.required} {p.unit}</td><td>{p.supplied}</td><td>{p.pack}</td><td>{p.sku==='WALL-UNKNOWN'?'Select to suit wall':p.packs}</td></tr>)}
     </tbody></table>{d.runs.map(run=><p key={run.id}>Run {run.id} · cut four profiles to {fmt(run.length)} mm.</p>)}<SheetLayouts design={d}/></section>
-    <section><h2><Wrench size={16}/> Assembly</h2>{d.steps.map((step,n)=><div className="print-step" key={step.title}><h3>{n+1}. {step.title}</h3><p>{step.text}</p><p>{step.newParts.join(', ')}</p><StepHardware design={d} ids={step.hardware}/><Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/></div>)}</section>
+    <section><h2><Wrench size={16}/> Assembly</h2>{d.steps.map((step,n)=><div className="print-step" key={step.title}><h3>{n+1}. {step.title}</h3><p>{step.text}</p><p>{step.newParts.join(', ')}</p><StepHardware design={d} ids={step.hardware}/>{(step.visible.length>0||step.hardware.length>0)&&<Drawing design={d} view="assembly" visible={step.visible} fresh={step.newParts} fittings={step.hardware} hardwareVisible={d.steps.slice(0,n+1).flatMap(s=>s.hardware)}/>}</div>)}</section>
   </article>
 }

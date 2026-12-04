@@ -4,7 +4,7 @@ import '@fontsource/dm-sans/latin-600.css'
 import '@fontsource/dm-sans/latin-700.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
-import { ArrowDown, ArrowDownToLine, ArrowRight, Box, Check, ChevronDown, CircleAlert, Cloud, Columns2, Cuboid, FileDown, Grid2X2, Layers, PanelTop, Printer, Redo2, Ruler, Undo2, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowRight, Box, Check, SquareDashedBottom, ChevronDown, CircleAlert, Cloud, Columns2, Cuboid, FileDown, Grid2X2, Layers, PanelTop, Printer, Redo2, Ruler, Undo2, Upload, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Controls, type Unit } from './Controls'
@@ -75,7 +75,7 @@ function App() {
   const wall=intent.form==='wall'
   const proposed=useMemo(()=>conversion&&wall ? frameProject(intent,conversion.doors,conversion.reuse):null,[intent,conversion,wall])
   const result=useMemo(()=>solve(proposed??intent),[proposed,intent])
-  const bracketCount=useMemo(()=>proposed?resultBrackets(intent):0,[proposed,intent])
+  const wallDesign=useMemo(()=>proposed?solve(intent).requested:null,[proposed,intent])
   const incomplete=Object.values(invalid)
   const alternative=result.options[optionIndex]??result.options[0]
   const conditional=!alternative ? (result.conditional[optionIndex]??result.conditional[0]):undefined
@@ -86,7 +86,7 @@ function App() {
   const selection=(design.parts.some(p=>p.id===selected)?selected:'')||design.parts.find(p=>p.role==='Shelf')?.id||''
   const chosenPart=design.parts.find(p=>p.id===selection)
   const selectedShelf=intent.shelves.find(s=>s.id===(chosenPart?.shelfId??selected))??intent.shelves[0]
-  const activeBay=Math.max(0,Math.min(bay,Math.max(1,Math.min(12,Math.floor(intent.bays)))-1))
+  const activeBay=Math.max(0,Math.min(bay,Math.max(1,intent.bayMode==='auto'?result.requested.bayCount:Math.min(12,Math.floor(intent.bays)))-1))
   const drawingBay=Math.min(bay,Math.max(0,design.bays.length-1))
   const select=(id:string)=>{
     const part=design.parts.find(p=>p.id===id)
@@ -95,6 +95,37 @@ function App() {
     if(part?.role==='Door'&&fronts==='hidden')setFronts('closed')
   }
   const updateShelf=(id:string,patch:Partial<Shelf>)=>update({shelves:intent.shelves.map(s=>s.id===id?{...s,...patch}:s)})
+  const drag=useRef<{id:string;y:number;pushed:boolean}|null>(null)
+  /** Drag or arrow-key a shelf in the front or side view. A whole drag is one undoable change. */
+  const moveShelf=(partId:string,delta:number,phase:'start'|'move'|'end'|'step')=>{
+    const part=result.requested.parts.find(p=>p.id===partId)
+    const shelf=intent.shelves.find(s=>s.id===part?.shelfId)
+    if(!part||!shelf||proposed||option||shelf.reuse&&!wall)return
+    const bayIndex=part.bay??0
+    const rule=intent.bayRules[bayIndex]
+    if(!wall&&(rule?.mode??intent.mode)!=='manual')return
+    const perBay=!wall&&result.requested.bayCount>1
+    const read=(i:Intent)=>{const s=i.shelves.find(s=>s.id===shelf.id)!;return perBay?i.bayRules[bayIndex]?.positions?.[shelf.id]??s.y:s.y}
+    const write=(p:Project,y:number):Project=>{
+      const i=p.intent,t=i.material.thickness,grid=i.rules.grid
+      const snapped=!wall&&grid>0&&!shelf.fixed?Math.round(t+grid*Math.round((y-t)/grid)):Math.round(y)
+      if(!perBay)return {...p,intent:{...i,shelves:i.shelves.map(s=>s.id===shelf.id?{...s,y:snapped}:s)}}
+      const r=i.bayRules[bayIndex]??{}
+      return {...p,intent:{...i,bayRules:{...i.bayRules,[bayIndex]:{...r,positions:{...r.positions,[shelf.id]:snapped}}}}}
+    }
+    if(phase==='step'){commit(p=>write(p,read(p.intent)+delta));return}
+    if(phase==='start'){drag.current={id:partId,y:read(intent),pushed:false};return}
+    const d=drag.current
+    if(!d||d.id!==partId)return
+    if(phase==='end')drag.current=null
+    if(Math.abs(delta)<0.5)return
+    const first=!d.pushed
+    d.pushed=true
+    setHistory(h=>{
+      const next=write(h.current,d.y+delta)
+      return first?{before:[...h.before.slice(-79),h.current],current:next,after:[]}:{...h,current:next}
+    })
+  }
   const remove=(id:string)=>{update({shelves:intent.shelves.filter(s=>s.id!==id)});setSelected('')}
   const add=(id?:string)=>{
     if(intent.shelves.length>=100)return
@@ -134,6 +165,7 @@ function App() {
     if(importInput.current)importInput.current.value=''
   }
   const counts=summary(design)
+  const diff=proposed&&wallDesign?conversionDiff(wallDesign,design):null
   const caseDrawing=design.intent.form==='case'
   const outline=option?result.requested:undefined
   const unitValue=(n:number)=>fmt(unit==='cm'?n/10:n)
@@ -157,22 +189,22 @@ function App() {
       </div>
       {message&&<div className="toast" role="status">{message}<button className="icon-button" onClick={()=>setMessage('')} aria-label="Dismiss message"><X size={15}/></button></div>}
       <div className="workspace">
-        <Controls project={project} update={update} metadata={metadata} updateShelf={updateShelf} add={add} remove={remove} selected={selectedShelf} select={select} convert={convert} unit={unit} missing={report} design={design} bay={activeBay} setBay={setBay}/>
+        <Controls project={project} update={update} metadata={metadata} updateShelf={updateShelf} add={add} remove={remove} selected={selectedShelf} select={select} convert={convert} unit={unit} missing={report} design={design} bay={activeBay} setBay={setBay} resolvedBays={result.requested.bayCount||1}/>
         <div className="centre">
           <section className="panel drawing-panel" ref={drawingRef}>
             <div className="drawing-toolbar">
               <div className="drawing-heading"><span className="pane-icon"><Cuboid size={18}/></span><div><h2>Live drawing</h2><p>Updates as you edit</p></div></div>
               <div className="segmented view-tabs" aria-label="Drawing view">
-                {([{id:'assembly',label:'3D',icon:Box},{id:'front',label:'Front',icon:PanelTop},{id:'side',label:'Side',icon:Columns2}] as const).map(({id,label,icon:Icon})=><button key={id} onClick={()=>setView(id)} aria-pressed={view===id}><Icon size={14}/>{label}</button>)}
+                {([{id:'assembly',label:'3D',icon:Box},{id:'front',label:'Front',icon:PanelTop},{id:'side',label:'Side',icon:Columns2},{id:'plan',label:'Plan',icon:SquareDashedBottom}] as const).map(({id,label,icon:Icon})=><button key={id} onClick={()=>setView(id)} aria-pressed={view===id}><Icon size={14}/>{label}</button>)}
               </div>
             </div>
             {caseDrawing&&design.intent.doors!=='none'&&<div className="front-toolbar"><span>Fronts</span><div className="segmented" aria-label="Front visibility">{(['closed','open','hidden'] as const).map(s=><button key={s} onClick={()=>setFronts(s)} aria-pressed={s===fronts}>{s}</button>)}</div>
-              {design.bays.length>1&&fronts==='open'&&<label className="drawing-bay">Access <select aria-label="Preview access to bay" value={drawingBay} onChange={e=>setBay(Number(e.target.value))}>{design.bays.map(b=><option key={b.id} value={b.id}>Bay {b.id+1}</option>)}</select></label>}
+              {design.bays.length>1&&fronts!=='hidden'&&<label className="drawing-bay">Access <select aria-label="Preview access to bay" value={drawingBay} onChange={e=>setBay(Number(e.target.value))}>{design.bays.map(b=><option key={b.id} value={b.id}>Bay {b.id+1}</option>)}</select></label>}
             </div>}
             <div className="drawing-stage">
-              <div className="stage-label"><i/> {view==='assembly'?'ISOMETRIC':view==='front'?'FRONT ELEVATION':'SIDE SECTION'}</div>
+              <div className="stage-label"><i/> {view==='assembly'?'ISOMETRIC':view==='front'?'FRONT ELEVATION':view==='side'?'SIDE SECTION':'PLAN'}</div>
               {status!=='Current design'&&<div className="stage-status">{status}</div>}
-              <Drawing design={design} view={view} fronts={fronts} selected={selection} onSelect={select} outline={outline} bay={drawingBay}/>
+              <Drawing design={design} view={view} fronts={fronts} selected={selection} onSelect={select} outline={outline} bay={drawingBay} fresh={diff?.added} onMove={moveShelf}/>
               <div className="stage-scale"><Ruler size={13}/> {unit==='cm'?'Drawing dimensions in mm':'mm'}</div>
             </div>
             <div className="drawing-caption"><span><i/>{chosenPart?chosenPart.id+' · '+chosenPart.label:design.label}</span><span>{chosenPart?unitValue(chosenPart.a)+' × '+unitValue(chosenPart.b)+' × '+unitValue(chosenPart.t)+' '+unit:'Select a board to inspect'}</span></div>
@@ -189,10 +221,15 @@ function App() {
               <button className="button" aria-pressed={!conversion.reuse} onClick={()=>{setOptionIndex(0);setConversion({...conversion,reuse:false})}}>Keep outside width</button>
               <button className="button" aria-pressed={conversion.reuse} onClick={()=>{setOptionIndex(0);setConversion({...conversion,reuse:true})}}>Reuse my existing boards</button>
             </div>
-            <p className="conversion-delta">Adds two sides, a top, a base, shelf joints and rear bracing. Replaces {bracketCount} wall brackets.</p>
+            {diff&&<dl className="conversion-delta">
+              <div><dt>Adds</dt><dd>{diff.parts.join(' · ')||'No new panels'}</dd></div>
+              {diff.supports.length>0&&<div><dt>Supports</dt><dd>{diff.supports.join(' · ')}</dd></div>}
+              {diff.replaced&&<div><dt>Replaces</dt><dd>{diff.replaced}</dd></div>}
+            </dl>}
             <ul className="board-deltas">{intent.shelves.slice(0,12).map(s=>{
               const p=design.parts.find(p=>p.id===s.id)
-              return <li key={s.id}><strong>{s.id}</strong> {fmt(s.width)} × {fmt(s.depth)} mm <ArrowRight size={13}/> {p?fmt(p.a)+' × '+fmt(p.b)+' mm'+(p.existing?' · reuse':''):'Check constraints'}</li>
+              const lowest=Math.min(...intent.shelves.map(x=>x.y))
+              return <li key={s.id}><strong>{s.id}</strong> {fmt(s.width)} × {fmt(s.depth)} mm <ArrowRight size={13}/> {p?fmt(p.a)+' × '+fmt(p.b)+' mm'+(p.existing?' · reused as cut':' · recut')+' · '+(s.y===lowest?'lowest shelf':fmt(s.y-lowest)+' mm above the lowest'):'Check constraints'}</li>
             })}</ul>
             <div className="conversion-footer"><button className="button" onClick={()=>setConversion(null)}>Keep wall shelves</button><button className="button primary" disabled={!!conditional||!!incomplete.length||!!design.issues.length} onClick={apply}>Apply {conversion.doors==='none'?'bookcase':'cabinet'}</button></div>
           </section>}
@@ -217,7 +254,23 @@ function App() {
     {enabled&&<PrintPlan design={design} name={project.name||'Untitled project'} room={project.room} status={status}/>}
   </>
 }
-function resultBrackets(i:Intent){return solve(i).requested.hardware.filter(h=>h.sku.startsWith('10928-')).length}
+/** What a frame conversion adds, replaces and keeps, read from the two resolved designs. */
+function conversionDiff(before:Design,after:Design){
+  const had=new Set(before.parts.map(p=>p.id))
+  const added=after.parts.filter(p=>!had.has(p.id)&&!(p.shelfId&&had.has(p.shelfId)))
+  const byRole=new Map<string,string[]>()
+  for(const p of added)byRole.set(p.role,[...byRole.get(p.role)??[],p.id])
+  const names:Record<string,[string,string]>={Side:['side','sides'],Top:['top','tops'],Base:['base','bases'],Divider:['divider','dividers'],Back:['back','backs'],'Brace rail':['rear brace rail','rear brace rails'],Door:['door leaf','door leaves'],Shelf:['shelf','shelves']}
+  const count=(d:Design,test:(sku:string)=>boolean)=>d.hardware.filter(h=>test(h.sku)).length
+  const supports=[[count(after,s=>s==='SHELF-ANGLE'),'corner angles'],[count(after,s=>s==='PIN-5'),'shelf pins'],[count(after,s=>s==='71B3750'),'hinges'],[count(after,s=>s==='9111010'),'sliding kits'],[count(after,s=>s==='ANTI-TIP'),'wall restraints']] as const
+  const brackets=before.hardware.filter(h=>h.sku.startsWith('10928-'))
+  return {
+    added:added.map(p=>p.id),
+    parts:[...byRole].map(([role,ids])=>ids.join(', ')+' '+names[role][ids.length===1?0:1]),
+    supports:supports.filter(([n])=>n>0).map(([n,label])=>n+' '+label),
+    replaced:brackets.length?brackets.length+' wall brackets ('+[...new Set(brackets.map(b=>b.sku))].join(', ')+') and their '+count(before,s=>s.startsWith('WALL-'))+' wall fixings':'',
+  }
+}
 function summary(d:Design){
   if(d.intent.form==='wall'){
     const shelves=d.parts.filter(p=>p.role==='Shelf')
