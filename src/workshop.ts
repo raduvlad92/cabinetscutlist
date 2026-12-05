@@ -4,7 +4,20 @@ import { fmt, round, type Design, type Hardware, type Intent, type Part, type Pu
 export function groupParts(parts: Part[]) {
   const groups = new Map<string, { part: Part; ids: string[]; bays: number[] }>()
   for (const part of parts) {
-    const key = JSON.stringify([part.role, part.material, part.a, part.b, part.t, part.blankA, part.blankB, part.grain, part.edges, part.drilling, !!part.existing])
+    const key = JSON.stringify([
+      part.role,
+      part.material,
+      part.a,
+      part.b,
+      part.t,
+      part.blankA,
+      part.blankB,
+      part.grain,
+      part.edges,
+      part.drilling,
+      !!part.existing,
+      part.cut ?? ''
+    ])
     const group = groups.get(key) ?? { part, ids: [], bays: [] }
     group.ids.push(part.id)
     if (part.bay !== null && !group.bays.includes(part.bay)) group.bays.push(part.bay)
@@ -12,7 +25,10 @@ export function groupParts(parts: Part[]) {
   }
   return [...groups.values()].map(g => {
     const labels = [...new Set(g.ids.map(id => parts.find(p => p.id === id)!.label))]
-    return { ...g, label: labels.length > 1 ? g.part.role + 's · ' + labels.map(l => l.replace(/ ?(side|leaf|shelf)$/i, '').toLowerCase()).join(' & ') : labels[0] }
+    return {
+      ...g,
+      label: labels.length > 1 ? g.part.role + 's · ' + labels.map(l => l.replace(/ ?(side|leaf|shelf)$/i, '').toLowerCase()).join(' & ') : labels[0]
+    }
   })
 }
 
@@ -20,7 +36,7 @@ export function layout(parts: Part[], material: Intent['material']): Sheet[] {
   type Row = { y: number; height: number; next: number }
   const boards: { sheet: Sheet; rows: Row[] }[] = []
   const { stockLength: length, stockWidth: width, kerf, trim } = material
-  for (const p of parts.filter(p => !p.existing).sort((a,b) => b.blankB - a.blankB || b.blankA - a.blankA || a.id.localeCompare(b.id))) {
+  for (const p of parts.filter(p => !p.existing).sort((a, b) => b.blankB - a.blankB || b.blankA - a.blankA || a.id.localeCompare(b.id))) {
     const orientations = [{ a: p.blankA, b: p.blankB, rotated: false }]
     if (p.grain === 'Either' && p.blankA !== p.blankB) orientations.push({ a: p.blankB, b: p.blankA, rotated: true })
     const fits = orientations.filter(o => o.a <= length - 2 * trim && o.b <= width - 2 * trim && o.a > 0 && o.b > 0)
@@ -65,11 +81,22 @@ export function purchases(hardware: Hardware[], sheets: Sheet[]): Purchase[] {
   const stock = new Map<string, Purchase>()
   for (const sheet of sheets) {
     const sku = 'STOCK-' + sheet.material + '-' + sheet.t
-    const item = stock.get(sku) ?? { sku, name: sheet.material + ' · ' + sheet.t + ' mm · ' + sheet.length + ' × ' + sheet.width, pack: 1, unit: 'sheet', required: 0, supplied: 0, packs: 0 }
+    const item = stock.get(sku) ?? {
+      sku,
+      name: sheet.material + ' · ' + sheet.t + ' mm · ' + sheet.length + ' × ' + sheet.width,
+      pack: 1,
+      unit: 'sheet',
+      required: 0,
+      supplied: 0,
+      packs: 0
+    }
     item.required++
     stock.set(sku, item)
   }
-  return [...stock.values(), ...rows.values()].map(item => ({ ...item, packs: item.sku === 'WALL-UNKNOWN' ? 0 : Math.ceil((item.required - item.supplied) / item.pack) }))
+  return [...stock.values(), ...rows.values()].map(item => ({
+    ...item,
+    packs: item.sku === 'WALL-UNKNOWN' ? 0 : Math.ceil((item.required - item.supplied) / item.pack)
+  }))
 }
 
 export function assembly(d: Design): Step[] {
@@ -83,34 +110,120 @@ export function assembly(d: Design): Step[] {
   const role = (id: string) => d.parts.find(p => p.id === id)?.role
   if (d.intent.form === 'wall') {
     const brackets = d.hardware.filter(h => h.box && /^10928-/.test(h.sku))
-    add('Locate the supports', d.parts.map(p => p.id + ': underside at ' + fmt(p.box.y) + ' mm from the floor; bracket centres ' +
-      brackets.filter(h => h.partIds.includes(p.id)).map(h => fmt(round(h.box!.x + h.box!.w / 2 - p.box.x))).join(', ') + ' mm from its left end.').join(' ') +
-      ' Level a line at each height and hold each bracket to it to mark its fixing holes.', [], brackets)
-    add('Fix the brackets to the wall', 'Drill the marked points and fix each bracket with anchors selected for the wall. Check level across every pair before fully tightening.', [], d.hardware.filter(h => h.sku.startsWith('WALL-')))
-    add('Fit and secure the boards', 'Set each board on its brackets with the rear edge to the wall, check the end overhangs, then screw up through the bracket holes.', d.parts.map(p => p.id), d.hardware.filter(h => h.sku === 'BOARD-SCREW'))
+    add(
+      'Locate the supports',
+      d.parts
+        .map(
+          p =>
+            p.id +
+            ': underside at ' +
+            fmt(p.box.y) +
+            ' mm from the floor; bracket centres ' +
+            brackets
+              .filter(h => h.partIds.includes(p.id))
+              .map(h => fmt(round(h.box!.x + h.box!.w / 2 - p.box.x)))
+              .join(', ') +
+            ' mm from its left end.'
+        )
+        .join(' ') + ' Level a line at each height and hold each bracket to it to mark its fixing holes.',
+      [],
+      brackets
+    )
+    add(
+      'Fix the brackets to the wall',
+      'Drill the marked points and fix each bracket with anchors selected for the wall. Check level across every pair before fully tightening.',
+      [],
+      d.hardware.filter(h => h.sku.startsWith('WALL-'))
+    )
+    add(
+      'Fit and secure the boards',
+      'Set each board on its brackets with the rear edge to the wall, check the end overhangs, then screw up through the bracket holes.',
+      d.parts.map(p => p.id),
+      d.hardware.filter(h => h.sku === 'BOARD-SCREW')
+    )
     return steps
   }
   const ids = (...roles: Part['role'][]) => d.parts.filter(p => roles.includes(p.role)).map(p => p.id)
   const frame = ids('Side', 'Top', 'Base', 'Divider')
-  const plates = d.hardware.filter(h => h.sku === '173H7100' || h.sku === 'HINGE-SCREW' && h.id.includes('-PS-'))
+  const plates = d.hardware.filter(h => h.sku === '173H7100' || (h.sku === 'HINGE-SCREW' && h.id.includes('-PS-')))
   const profiles = d.hardware.filter(h => h.sku === 'SL-PROFILE' || h.sku === 'SL-PROFILE-SCREW')
   const machining = d.parts.filter(p => p.drilling !== 'None' && !p.existing).length
-  add('Cut and machine the parts', 'Cut the blanks from the sheet layout, apply the specified edging and mark each reference face and front edge. While the panels are flat, drill the ' + machining + ' machined parts: joint pilots, shelf-pin or angle positions, hinge cups and plate holes as listed against each part ID.', [])
+  add(
+    'Cut and machine the parts',
+    'Cut the blanks from the sheet layout, apply the specified edging and mark each reference face and front edge. While the panels are flat, drill the ' +
+      machining +
+      ' machined parts: joint pilots, shelf-pin or angle positions, hinge cups and plate holes as listed against each part ID.',
+    []
+  )
   if (plates.length) {
     const mounts = frame.filter(id => plates.some(h => h.partIds.includes(id)))
-    add('Pre-fit hinge plates and cups', 'Screw the mounting plates to ' + mounts.join(', ') + ' at the listed heights while each panel lies flat; the plates become hard to reach once the top, base and back are fitted.', mounts, plates)
+    add(
+      'Pre-fit hinge plates and cups',
+      'Screw the mounting plates to ' +
+        mounts.join(', ') +
+        ' at the listed heights while each panel lies flat; the plates become hard to reach once the top, base and back are fitted.',
+      mounts,
+      plates
+    )
   }
   if (profiles.length) {
-    add('Fit the track profiles', d.runs.map(r => 'Run ' + r.id + ': cut two lower and two upper profiles to ' + fmt(r.length) + ' mm.').join(' ') + ' Screw the lower profiles to F-B and the upper profiles under F-T on the marked axes before the case is closed.', ['F-T', 'F-B'], profiles)
+    add(
+      'Fit the track profiles',
+      d.runs.map(r => 'Run ' + r.id + ': cut two lower and two upper profiles to ' + fmt(r.length) + ' mm.').join(' ') +
+        ' Screw the lower profiles to F-B and the upper profiles under F-T on the marked axes before the case is closed.',
+      ['F-T', 'F-B'],
+      profiles
+    )
   }
-  add('Assemble the case', 'Screw the top and base between the full-height sides, then fix the dividers through the top and base. Check the diagonals for square before tightening.', frame.filter(id => !steps.at(-1)?.visible.includes(id)), d.hardware.filter(h => h.sku === 'CASE-SCREW' && h.partIds.every(id => ['Side', 'Top', 'Base', 'Divider'].includes(role(id) ?? ''))))
-  if (d.intent.back) add('Square and attach the back', 'Compare the diagonals, then screw the applied back around the perimeter into the sides, top, base and dividers.', ids('Back'), d.hardware.filter(h => h.sku === 'BACK-SCREW'))
-  else if (ids('Brace rail').length) add('Fit the rear brace rails', 'Fit a rail flush with the rear edge under the top of every bay and screw it through the adjacent members. The rails replace the back as racking bracing.', ids('Brace rail'), d.hardware.filter(h => h.partIds.some(id => role(id) === 'Brace rail')))
-  add('Secure the case to the wall', 'Stand the case in place, fit the restraint angles under the top at both sides and fix them into the wall with anchors that suit it.' + (!d.intent.back && d.intent.rules.brace === 'wall' ? ' Without a back or rails, these wall fixings brace the case: do not use it free-standing.' : ''), [], d.hardware.filter(h => h.id.includes('-TIP')))
-  if (ids('Shelf').length) add('Install the shelves', 'Insert the pins at matching heights on both faces of each bay, or screw the corner angles for fixed shelves, then fit the boards and fasten fixed shelves through the angles.', ids('Shelf'), d.hardware.filter(h => h.partIds.some(id => role(id) === 'Shelf')))
+  add(
+    'Assemble the case',
+    'Screw the top and base between the full-height sides, then fix the dividers through the top and base. Check the diagonals for square before tightening.',
+    frame.filter(id => !steps.at(-1)?.visible.includes(id)),
+    d.hardware.filter(h => h.sku === 'CASE-SCREW' && h.partIds.every(id => ['Side', 'Top', 'Base', 'Divider'].includes(role(id) ?? '')))
+  )
+  if (d.intent.back)
+    add(
+      'Square and attach the back',
+      'Compare the diagonals, then screw the applied back around the perimeter into the sides, top, base and dividers.',
+      ids('Back'),
+      d.hardware.filter(h => h.sku === 'BACK-SCREW')
+    )
+  else if (ids('Brace rail').length)
+    add(
+      'Fit the rear brace rails',
+      'Fit a rail flush with the rear edge under the top of every bay and screw it through the adjacent members. The rails replace the back as racking bracing.',
+      ids('Brace rail'),
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Brace rail'))
+    )
+  add(
+    'Secure the case to the wall',
+    'Stand the case in place, fit the restraint angles under the top at both sides and fix them into the wall with anchors that suit it.' +
+      (!d.intent.back && d.intent.rules.brace === 'wall' ? ' Without a back or rails, these wall fixings brace the case: do not use it free-standing.' : ''),
+    [],
+    d.hardware.filter(h => h.id.includes('-TIP'))
+  )
+  if (ids('Shelf').length)
+    add(
+      'Install the shelves',
+      'Insert the pins at matching heights on both faces of each bay, or screw the corner angles for fixed shelves, then fit the boards and fasten fixed shelves through the angles.',
+      ids('Shelf'),
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Shelf'))
+    )
   const doors = ids('Door')
-  if (d.runs.length) add('Hang and adjust the sliding leaves', 'Screw the runner and guide fittings to each leaf, lift in the rear lane first, then the front lane. Fit the flush pulls, adjust the height and check travel and closed coverage.', doors, d.hardware.filter(h => h.partIds.some(id => role(id) === 'Door') || h.sku === '9111010'))
-  else if (doors.length) add('Hang and adjust the hinged leaves', 'Press the hinges into the cups and screw them, clip each leaf onto its plates, fit the pulls and adjust the reveals to an even gap. Open each leaf fully to check its swing.', doors, d.hardware.filter(h => h.partIds.some(id => role(id) === 'Door')))
+  if (d.runs.length)
+    add(
+      'Hang and adjust the sliding leaves',
+      'Screw the runner and guide fittings to each leaf, lift in the rear lane first, then the front lane. Fit the flush pulls, adjust the height and check travel and closed coverage.',
+      doors,
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Door') || h.sku === '9111010')
+    )
+  else if (doors.length)
+    add(
+      'Hang and adjust the hinged leaves',
+      'Press the hinges into the cups and screw them, clip each leaf onto its plates, fit the pulls and adjust the reveals to an even gap. Open each leaf fully to check its swing.',
+      doors,
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Door'))
+    )
   const rest = d.hardware.filter(h => !used.has(h.id))
   if (rest.length) steps.at(-1)!.hardware.push(...rest.map(h => h.id))
   return steps

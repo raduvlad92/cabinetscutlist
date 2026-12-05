@@ -1,0 +1,354 @@
+import { recipe } from '../catalogue'
+import { ceilingAt, ceilingValid } from '../ceiling'
+import { fmt, round, type Bay, type Part } from '../model'
+import { autoBays, levelFront } from './bays'
+import type { Build } from './context'
+import { box, EPS, MAX_BAYS, tenth } from './shared'
+
+/** A top panel: the depth it covers and the height of its centre line at depth z. */
+type Top = { id: string; from: number; to: number; y: (z: number) => number }
+
+/** What the carcass hands on to the fronts, dividers and shelves. */
+export type Frame = {
+  /** Number of bays. */
+  bays: number
+  /** The bays that get a front. */
+  frontBays: Bay[]
+  /** Underside of the top at the back, where rear rails sit. */
+  railTop: number
+  /** The top panel over depth z. */
+  topAt: (z: number) => Top
+}
+
+/** Two joint positions on a panel from `from` to `to`: 37 mm in from each end, less on a short panel. */
+export const jointZ = (from: number, to: number) => {
+  const edge = Math.min(37, round((to - from) / 3))
+  return [round(from + edge), round(to - edge)]
+}
+
+/** Check the case against its limits and settle the bay count, which may be chosen automatically. */
+function caseLimits(build: Build): number {
+  const { input, i, p, lostScope, d, m, t, space, W, H, D, cover, clearW, bodyD, issue, suggest, bound } = build
+  bound('width', W, 2 * t + 80, space.width || Infinity, 'Case')
+  if (cover.sloped && H < 2 * t + 80) issue('Case', H, 2 * t + 80, 'The sloped ceiling leaves too little height at the front of the case.', 'height')
+  else bound('height', H, 2 * t + 80, space.height || Infinity, 'Case')
+  if (cover.sloped && cover.under(bodyD) < t + 40)
+    issue(
+      'Case back',
+      round(cover.top(bodyD)),
+      round(2 * t + 40 + cover.rise - t),
+      'The ceiling is too low at the wall for the base and the sloped top. Measure the ceiling again or make the case shallower.',
+      'depth'
+    )
+  if (cover.sloped)
+    d.notes.push(
+      'Sloped ceiling: the case is ' +
+        fmt(H) +
+        ' mm tall at the front and ' +
+        fmt(tenth(cover.top(bodyD))) +
+        ' mm at the back. ' +
+        (cover.kink > 0
+          ? 'The top stays level for ' + fmt(tenth(cover.kink)) + ' mm' + (levelFront(i, p) ? ' for the track' : '') + ', then a second panel'
+          : 'The top') +
+        ' follows the ' +
+        fmt(i.ceiling.angle) +
+        '° slope ' +
+        fmt(i.ceiling.gap) +
+        ' mm under the ceiling.'
+    )
+  else if (i.ceiling.slope === 'back' && ceilingValid(i.ceiling))
+    d.notes.push(
+      H < i.height
+        ? 'The level ceiling limits this case to ' + fmt(H) + ' mm: ' + fmt(i.ceiling.height) + ' mm less the ' + fmt(i.ceiling.gap) + ' mm gap.'
+        : 'The ceiling clears this case: it is ' + fmt(round(ceilingAt(i.ceiling, 0))) + ' mm high at the wall.'
+    )
+  bound('depth', D, Math.max(90, 3 * t) + (i.back ? m.back : 0), space.depth || Infinity, 'Case')
+  const auto = i.bayMode === 'auto' ? autoBays(i, p) : null
+  const bays = auto ? auto.count : i.bays
+  d.bayCount = bays
+  if (auto && auto.count > 1)
+    d.notes.push(
+      'Bays (Auto): ' +
+        auto.count +
+        ' — ' +
+        auto.reasons.join('; ') +
+        '. ' +
+        (auto.count - 1 === 1 ? 'A centred full-depth partition divides' : auto.count - 1 + ' equally spaced full-depth partitions divide') +
+        ' the case into ' +
+        auto.count +
+        ' clear openings of ' +
+        fmt(round((clearW - (auto.count - 1) * t) / auto.count)) +
+        ' mm.'
+    )
+  if (!Number.isInteger(bays) || bays < 1 || bays > MAX_BAYS) {
+    issue('Bays', bays, '1–' + MAX_BAYS, 'Enter a whole bay count.', 'bays', '')
+    suggest({ bays: Math.max(1, Math.min(MAX_BAYS, Math.round(bays))) }, 'bays')
+  }
+  if (lostScope && input.scope !== 'all') d.notes.push('Fronts cover the whole case: bay ' + (input.scope + 1) + ' is no longer there.')
+  if (t < 16 || t > 25) issue('Case joints', t, '16–25', 'The confirmat recipe requires these panel thicknesses.')
+  return bays
+}
+
+/** Sides, top panels and base with their joints; under a slope the sides and the top follow it. */
+function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
+  const sloped = cover.sloped
+  const backTop = sloped ? tenth(cover.top(bodyD)) : H
+  const slopeNote = sloped
+    ? 'Angled top edge: ' +
+      fmt(H) +
+      ' mm at the front, ' +
+      fmt(backTop) +
+      ' mm at the back' +
+      (cover.kink > 0 ? ', level for the first ' + fmt(tenth(cover.kink)) + ' mm' : '') +
+      '; ' +
+      fmt(i.ceiling.angle) +
+      '° slope.'
+    : undefined
+  const sideShape: Part['shape'] = sloped
+    ? { axis: 'x', profile: [[0, 0], [bodyD, 0], [bodyD, backTop], ...(cover.kink > 0 ? [[cover.kink, H] as [number, number]] : []), [0, H]] }
+    : undefined
+  // Top panels with the depth they cover. Under a slope a level strip (if any) is followed by a sloped panel.
+  const tops: { id: string; from: number; to: number; y: (z: number) => number }[] = []
+  add('F-L', 'Side', 'Left side', box(0, 0, 0, t, H, bodyD), H, bodyD, {
+    shape: sideShape,
+    cut: slopeNote,
+    drilling: 'Outside face: top and base joints, see the joint list for positions.'
+  })
+  add('F-R', 'Side', 'Right side', box(W - t, 0, 0, t, H, bodyD), H, bodyD, {
+    shape: sideShape,
+    cut: slopeNote,
+    drilling: 'Outside face: top and base joints, see the joint list for positions.'
+  })
+  if (!sloped || cover.kink > 0) {
+    const depth = sloped ? cover.kink : bodyD
+    add('F-T', 'Top', sloped ? 'Level top' : 'Top', box(t, H - t, 0, clearW, t, depth), clearW, depth, {
+      drilling: 'Centre edge pilot at both ends; transfer paired joint positions from sides.'
+    })
+    tops.push({ id: 'F-T', from: 0, to: depth, y: () => H - t / 2 })
+  }
+  if (sloped) {
+    const from = cover.kink,
+      high = round(cover.top(from)),
+      id = cover.kink > 0 ? 'F-TS' : 'F-T'
+    const length = tenth((bodyD - from) / Math.cos((cover.angle * Math.PI) / 180))
+    add(id, 'Top', 'Sloped top', box(t, round(backTop - cover.rise), from, clearW, round(high - backTop + cover.rise), round(bodyD - from)), clearW, length, {
+      shape: {
+        axis: 'x',
+        profile: [
+          [from, high],
+          [bodyD, backTop],
+          [bodyD, round(backTop - cover.rise)],
+          [from, round(high - cover.rise)]
+        ]
+      },
+      cut: 'Bevel both ends ' + fmt(i.ceiling.angle) + '° so they stand plumb; ' + fmt(length) + ' mm measured along the slope.',
+      drilling: 'Centre edge pilot at both ends; transfer paired joint positions from sides.'
+    })
+    tops.push({ id, from, to: bodyD, y: z => cover.top(z) - cover.rise / 2 })
+  }
+  add('F-B', 'Base', 'Base', box(t, 0, 0, clearW, t, bodyD), clearW, bodyD, {
+    drilling: 'Centre edge pilot at both ends; transfer paired joint positions from sides.'
+  })
+  const topAt = (z: number) => tops.find(top => z <= top.to + EPS) ?? tops.at(-1)!
+  for (const panel of [...tops, { id: 'F-B', from: 0, to: bodyD, y: () => t / 2 }]) {
+    const positions = jointZ(panel.from, panel.to)
+    for (const side of ['F-L', 'F-R']) {
+      positions.forEach((z, n) =>
+        hw(side + '-' + panel.id + '-' + (n + 1), 'CASE-SCREW', [side, panel.id], {
+          box: box(side === 'F-L' ? -2 : W - 3, panel.y(z) - 3, z - 3, 5, 6, 6),
+          assemblyOnly: true
+        })
+      )
+      d.parts.find(part => part.id === side)!.drilling +=
+        ' ' + panel.id + ': joint centres ' + positions.map(z => fmt(round(z)) + ' mm from front at ' + fmt(round(panel.y(z))) + ' mm up').join(' and ') + '.'
+    }
+  }
+  return { tops, topAt }
+}
+
+/** The applied back, in panels when it is larger than a sheet; without a back, a note on the rear rails. */
+function appliedBack(build: Build, bays: number, bayWidth: number, tops: Top[]) {
+  const { i, d, m, r, t, W, H, D, cover, bodyD, add, many } = build
+  const sloped = cover.sloped
+  if (i.back) {
+    // The back sits behind the case, where the ceiling is lowest: it never stands above the ceiling at the wall.
+    const underCeiling = i.ceiling.slope === 'back' ? Math.floor(ceilingAt(i.ceiling, 0) - i.ceiling.gap) : Infinity
+    const backH = Math.min(H, sloped ? round(cover.top(D)) : H, underCeiling)
+    // Thin back stock may be turned on the sheet. A back larger than a sheet both ways is made in
+    // panels that meet on the centre line of a divider.
+    const sheetL = m.stockLength - 2 * m.trim,
+      sheetW = m.stockWidth - 2 * m.trim
+    const joints: number[] = []
+    if (!((backH <= sheetL && W <= sheetW) || (backH <= sheetW && W <= sheetL))) {
+      const widest = backH <= sheetW ? sheetL : sheetW
+      const centres = Array.from({ length: bays - 1 }, (_, n) => round(t + (n + 1) * (bayWidth + t) - t / 2))
+      let from = 0
+      while (W - from > widest + EPS) {
+        const next = centres.filter(c => c > from + EPS && c - from <= widest + EPS).at(-1)
+        if (next === undefined) break
+        joints.push(next)
+        from = next
+      }
+    }
+    const edges = [0, ...joints, W]
+    const backs = edges.slice(1).map((x1, n) => {
+      const id = joints.length ? 'F-K' + (n + 1) : 'F-K'
+      add(
+        id,
+        'Back',
+        joints.length ? 'Applied back, panel ' + (n + 1) : 'Applied back',
+        box(edges[n], 0, bodyD, x1 - edges[n], backH, m.back),
+        backH,
+        round(x1 - edges[n]),
+        {
+          t: m.back,
+          grain: 'Either',
+          drilling:
+            'Rear face perimeter: centre screw line on each case member; maximum 150 mm spacing.' +
+            (joints.length ? ' Panels meet on the centre line of a divider.' : '')
+        }
+      )
+      return id
+    })
+    if (joints.length)
+      d.notes.push('The back is larger than one sheet, so it is made in ' + backs.length + ' panels that meet on the centre line of a divider.')
+    many('F-K', 'BACK-SCREW', [...backs, 'F-L', 'F-R', ...tops.map(top => top.id), 'F-B'], 2 * backs.length * Math.ceil(backH / 150) + 2 * Math.ceil(W / 150))
+  } else if (r.brace === 'rail') d.notes.push('Rear rails brace the open back and occupy ' + fmt(t) + ' mm of depth in the upper ' + recipe.railHeight + ' mm.')
+}
+
+/** Sides, tops, base, back or rear rails, dividers and bays. Null when no case can be built at all. */
+export function carcass(build: Build): Frame | null {
+  const { i, d, r, t, W, H, cover, clearW, clearH, bodyD, wallSku } = build
+  const { issue, suggest, add, hw, many, down, up } = build
+  const sloped = cover.sloped
+  const bays = caseLimits(build)
+  const buildable = clearW > 0 && clearH > 0 && bodyD > 0 && Number.isInteger(bays) && bays >= 1 && bays <= MAX_BAYS
+  if (!buildable) return null
+  const bayWidth = (clearW - (bays - 1) * t) / bays
+  const minBay = Math.max(80, 2 * r.fit + 40)
+  const upperSpan = r.span
+  if (bayWidth > upperSpan + EPS || bayWidth < minBay) {
+    const tooWide = bayWidth > upperSpan
+    issue(
+      'Bay 1 clear span',
+      round(bayWidth),
+      tooWide ? upperSpan : minBay,
+      tooWide ? 'Side-supported shelves need an intermediate support.' : 'Bay too narrow for this recipe.',
+      tooWide ? 'width' : 'bays'
+    )
+    const n = tooWide ? Math.ceil((W - t) / (upperSpan + t)) : Math.floor((W - t) / (minBay + t))
+    if (n >= 1 && n <= MAX_BAYS && n !== bays) suggest({ bays: n }, 'bays')
+    suggest({ width: tooWide ? down(bays * (upperSpan + t) + t) : up(bays * (minBay + t) + t) }, 'width')
+  }
+  const { tops, topAt } = shell(build)
+  appliedBack(build, bays, bayWidth, tops)
+  for (const id of ['F-L', 'F-R']) {
+    hw(id + '-TIP', 'ANTI-TIP', [id, topAt(bodyD).id])
+    hw(id + '-TIP-W', wallSku, [id, topAt(bodyD).id])
+    many(id + '-TIP-B', 'BOARD-SCREW', [id, topAt(bodyD).id], 2)
+  }
+  for (let n = 1; n < bays; n++) {
+    const id = 'D' + n
+    add(id, 'Divider', 'Divider ' + n, box(t + n * bayWidth + (n - 1) * t, t, 0, t, clearH, bodyD), clearH, bodyD, {
+      drilling: 'Centre edge pilot at top and bottom; transfer paired fixing positions from case panels.'
+    })
+  }
+  // Rear rails sit under the top at the back, which is lower under a slope.
+  const railTop = sloped ? round(cover.under(bodyD)) : H - t
+  for (let n = 0; n < bays; n++) {
+    const bay: Bay = { id: n, x: round(t + n * (bayWidth + t)), width: round(bayWidth), openings: [], shelfDepth: bodyD }
+    d.bays.push(bay)
+    if (!i.back && r.brace === 'rail' && bay.width > 0) {
+      const id = 'R' + (n + 1)
+      add(
+        id,
+        'Brace rail',
+        'Rear brace rail',
+        box(bay.x, railTop - recipe.railHeight, bodyD - t, bay.width, recipe.railHeight, t),
+        bay.width,
+        recipe.railHeight,
+        {
+          bay: n,
+          drilling: 'Centre edge pilot, 20 mm from upper and lower ends.' + (sloped ? ' Plane the top edge to the ' + fmt(i.ceiling.angle) + '° slope.' : '')
+        }
+      )
+      many(id + '-JOINT', 'CASE-SCREW', [id, n ? 'D' + n : 'F-L', n === bays - 1 ? 'F-R' : 'D' + (n + 1)], 4)
+    }
+  }
+  if (!i.back && r.brace === 'rail' && railTop - recipe.railHeight < t + 40)
+    issue(
+      'Rear brace rail',
+      round(railTop - t),
+      recipe.railHeight + 40,
+      'The ceiling is too low at the back for a rear rail. Fit the applied back instead.',
+      'height'
+    )
+  const frontBays = d.bays.filter(b => i.scope === 'all' || i.scope === b.id)
+  return { bays, frontBays, railTop, topAt }
+}
+
+/** Set dividers back behind a continuous sliding run, shape them to a sloped top and joint them in. */
+export function fitDividers(build: Build, { topAt }: Frame): void {
+  const { i, d, m, t, H, cover, clearTop, clearW, bodyD, slideSetback, hw } = build
+  const sloped = cover.sloped
+  const continuousRun = d.runs.find(run => i.scope === 'all' && d.bays.length > 1 && run.width === clearW)
+  if (continuousRun)
+    for (const part of d.parts.filter(part => part.role === 'Divider')) {
+      part.box.z = slideSetback
+      part.box.d = round(bodyD - slideSetback)
+      part.b = part.box.d
+      part.blankB = round(part.b - m.edge)
+      part.drilling += ' Front edge set back ' + fmt(slideSetback) + ' mm behind the continuous lanes.'
+    }
+  for (const divider of d.parts.filter(part => part.role === 'Divider')) {
+    const z0 = divider.box.z,
+      z1 = round(divider.box.z + divider.box.d)
+    // Under a slope the divider's top edge follows the underside of the top panels.
+    if (sloped && cover.under(z1) < clearTop - EPS) {
+      const u = (z: number) => tenth(cover.under(z))
+      const profile: [number, number][] =
+        cover.kink > 0 && cover.meet > z0
+          ? [
+              [z0, t],
+              [z1, t],
+              [z1, u(z1)],
+              [cover.meet, round(H - t)],
+              [z0, round(H - t)]
+            ]
+          : [
+              [z0, t],
+              [z1, t],
+              [z1, u(z1)],
+              [z0, u(z0)]
+            ]
+      const high = Math.max(...profile.map(v => v[1]))
+      divider.shape = { axis: 'x', profile }
+      divider.box.h = round(high - t)
+      divider.a = divider.box.h
+      divider.blankA = divider.box.h
+      divider.cut =
+        'Angled top edge: ' + fmt(round(high - t)) + ' mm at the front, ' + fmt(round(u(z1) - t)) + ' mm at the back; ' + fmt(i.ceiling.angle) + '° slope.'
+    }
+    const positions = jointZ(z0, z1)
+    divider.drilling += ' Pilot axes ' + positions.map(n => fmt(n - divider.box.z)).join(', ') + ' mm from divider front edge.'
+    for (const panel of ['F-T', 'F-B']) {
+      positions.forEach((z, n) => {
+        const end = panel === 'F-T' ? topAt(z) : { id: 'F-B', y: () => -1.5 }
+        d.parts.find(part => part.id === end.id)!.drilling +=
+          ' ' +
+          divider.id +
+          ': through the ' +
+          (panel === 'F-T' ? 'top' : 'bottom') +
+          ' face, ' +
+          fmt(divider.box.x) +
+          ' mm from left end, ' +
+          fmt(z) +
+          ' mm from front.'
+        hw(divider.id + '-' + panel + '-' + (n + 1), 'CASE-SCREW', [divider.id, end.id], {
+          box: box(divider.box.x + t / 2 - 3, panel === 'F-T' ? (sloped ? cover.top(z) : H) : -3, z - 3, 6, 3, 6),
+          assemblyOnly: true
+        })
+      })
+    }
+  }
+}

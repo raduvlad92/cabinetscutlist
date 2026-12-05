@@ -1,9 +1,14 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react'
 import { fmt, round, type Box, type Design, type Part } from './model'
 import { ina, openBox } from './shapes'
+import { rove, tabStop } from './roving'
 
 type Props = {
-  design: Design; fronts: 'closed' | 'open' | 'hidden'; selected?: string; onSelect?: (id: string) => void; bay?: number
+  design: Design
+  fronts: 'closed' | 'open' | 'hidden'
+  selected?: string
+  onSelect?: (id: string) => void
+  bay?: number
 }
 
 /**
@@ -18,65 +23,122 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
   const leaf = (id: string) => d.parts.find(p => p.id === id)
   const reach = fronts === 'open' ? Math.max(0, ...hinged.map(door => leaf(door.id)?.box.w ?? 0)) : 0
   const board = wall ? (d.parts.find(p => p.id === selected && p.role === 'Shelf') ?? [...d.parts].sort((a, b) => b.box.y - a.box.y)[0]) : undefined
-  const W = Math.max(1, wall ? board?.box.w ?? 1 : d.width)
-  const D = Math.max(1, wall ? board?.box.d ?? 1 : d.depth)
+  const W = Math.max(1, wall ? (board?.box.w ?? 1) : d.width)
+  const D = Math.max(1, wall ? (board?.box.d ?? 1) : d.depth)
   const front = Math.max(reach, room > 0 && !wall ? room : 0)
   const scale = Math.max(0.01, Math.min(500 / W, 270 / (D + front + (wall ? 60 : 30))))
-  const ox = 330 - W * scale / 2 - (wall ? board?.box.x ?? 0 : 0) * scale
-  const top = Math.max(46, 200 - (D + front) * scale / 2 - 10)
+  const ox = 330 - (W * scale) / 2 - (wall ? (board?.box.x ?? 0) : 0) * scale
+  const top = Math.max(46, 200 - ((D + front) * scale) / 2 - 10)
   // Wall boards are drawn from their own front edge; their back edge is the wall plane.
-  const z0 = wall ? board?.box.z ?? 0 : 0
-  const X = (x: number) => ox + x * scale
-  const Y = (z: number) => top + (z0 + D - z) * scale
-  const P = (x: number, z: number): [number, number] => [X(x), Y(z)]
+  const z0 = wall ? (board?.box.z ?? 0) : 0
+  const sx = (x: number) => ox + x * scale
+  const sy = (z: number) => top + (z0 + D - z) * scale
+  const P = (x: number, z: number): [number, number] => [sx(x), sy(z)]
+  const stop = tabStop(
+    d.parts.map(p => p.id),
+    selected
+  )
   const key = (e: KeyboardEvent<SVGGElement>, id: string) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect?.(id) }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      onSelect?.(id)
+    }
   }
-  const attr = (part: Part) => onSelect ? {
-    role: 'button', tabIndex: 0, 'aria-label': part.id + ' ' + part.label, 'aria-pressed': selected === part.id,
-    onClick: () => onSelect(part.id), onKeyDown: (e: KeyboardEvent<SVGGElement>) => key(e, part.id)
-  } : {}
+  const attr = (part: Part) =>
+    onSelect
+      ? {
+          role: 'button',
+          tabIndex: part.id === stop ? 0 : -1,
+          'aria-label': part.id + ' ' + part.label,
+          'aria-pressed': selected === part.id,
+          onClick: () => onSelect(part.id),
+          onKeyDown: (e: KeyboardEvent<SVGGElement>) => key(e, part.id)
+        }
+      : {}
   const dimension = (p1: [number, number], p2: [number, number], label: string, offset: number, tone = ''): ReactNode => {
     const a = Math.atan2(p2[1] - p1[1], p2[0] - p1[0])
-    const nx = Math.sin(a) * offset, ny = -Math.cos(a) * offset
+    const nx = Math.sin(a) * offset,
+      ny = -Math.cos(a) * offset
     const [x1, y1, x2, y2] = [p1[0] + nx, p1[1] + ny, p2[0] + nx, p2[1] + ny]
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2
-    return <g className={'dimension ' + tone} key={label + p1.join() + offset}>
-      <path d={'M' + p1.join(',') + ' L' + x1 + ',' + y1 + ' M' + p2.join(',') + ' L' + x2 + ',' + y2}/>
-      <line x1={x1} y1={y1} x2={x2} y2={y2} markerStart={'url(#' + uid + 'a)'} markerEnd={'url(#' + uid + 'a)'}/>
-      <rect x={mx - (label.length * 3.8 + 8)} y={my - 10} width={label.length * 7.6 + 16} height="20" rx="4"/>
-      <text x={mx} y={my + 4} textAnchor="middle">{label}</text>
-    </g>
+    const mx = (x1 + x2) / 2,
+      my = (y1 + y2) / 2
+    return (
+      <g className={'dimension ' + tone} key={label + p1.join() + offset}>
+        <path d={'M' + p1.join(',') + ' L' + x1 + ',' + y1 + ' M' + p2.join(',') + ' L' + x2 + ',' + y2} />
+        <line x1={x1} y1={y1} x2={x2} y2={y2} markerStart={'url(#' + uid + 'a)'} markerEnd={'url(#' + uid + 'a)'} />
+        <rect x={mx - (label.length * 3.8 + 8)} y={my - 10} width={label.length * 7.6 + 16} height="20" rx="4" />
+        <text x={mx} y={my + 4} textAnchor="middle">
+          {label}
+        </text>
+      </g>
+    )
   }
   const rect = (b: Box, cls: string, part?: Part, extra = '') => {
     const [x1, y1] = P(b.x, b.z + b.d)
-    return <g key={(part?.id ?? cls) + b.x + ',' + b.z} className={'drawing-part plan-' + cls + (part && selected === part.id ? ' draw-selected' : '') + extra} {...(part ? attr(part) : {})}>
-      <rect className="surface" x={x1} y={y1} width={Math.max(1, b.w * scale)} height={Math.max(1, b.d * scale)}/>
-    </g>
+    return (
+      <g
+        key={(part?.id ?? cls) + b.x + ',' + b.z}
+        className={'drawing-part plan-' + cls + (part && selected === part.id ? ' draw-selected' : '') + extra}
+        {...(part ? attr(part) : {})}
+      >
+        <rect className="surface" x={x1} y={y1} width={Math.max(1, b.w * scale)} height={Math.max(1, b.d * scale)} />
+      </g>
+    )
   }
-  const defs = <defs>
-    <marker id={uid + 'a'} viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="4" refY="4" orient="auto-start-reverse"><path d="M 7 1 L 1 4 L 7 7" fill="none" stroke="#536b95" strokeWidth="1.2"/></marker>
-    <pattern id={uid + 'h'} patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#7b5634" strokeWidth="1.4"/></pattern>
-    <pattern id={uid + 'w'} patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="#8092b1" strokeWidth="1"/></pattern>
-  </defs>
-  const wallBand = (x0: number, x1: number) => <g className="plan-wall"><rect x={X(x0)} y={Y(z0 + D) - 14} width={(x1 - x0) * scale} height="14" fill={'url(#' + uid + 'w)'}/><line x1={X(x0)} x2={X(x1)} y1={Y(z0 + D)} y2={Y(z0 + D)} stroke="#8092b1" strokeWidth="1.5"/></g>
+  const defs = (
+    <defs>
+      <marker id={uid + 'a'} viewBox="0 0 8 8" markerWidth="6" markerHeight="6" refX="4" refY="4" orient="auto-start-reverse">
+        <path d="M 7 1 L 1 4 L 7 7" fill="none" stroke="#536b95" strokeWidth="1.2" />
+      </marker>
+      <pattern id={uid + 'h'} patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="6" stroke="#7b5634" strokeWidth="1.4" />
+      </pattern>
+      <pattern id={uid + 'w'} patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="8" stroke="#8092b1" strokeWidth="1" />
+      </pattern>
+    </defs>
+  )
+  const wallBand = (x0: number, x1: number) => (
+    <g className="plan-wall">
+      <rect x={sx(x0)} y={sy(z0 + D) - 14} width={(x1 - x0) * scale} height="14" fill={'url(#' + uid + 'w)'} />
+      <line x1={sx(x0)} x2={sx(x1)} y1={sy(z0 + D)} y2={sy(z0 + D)} stroke="#8092b1" strokeWidth="1.5" />
+    </g>
+  )
 
   if (wall) {
-    if (!board) return <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing">{defs}</svg>
+    if (!board)
+      return (
+        <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing">
+          {defs}
+        </svg>
+      )
     const b = board.box
     const brackets = d.hardware.filter(h => h.box && h.partIds.includes(board.id) && h.sku.startsWith('10928-'))
     const centres = brackets.map(h => round(h.box!.x + h.box!.w / 2))
     const stops = [b.x, ...centres, b.x + b.w]
-    return <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing">
-      {defs}
-      {wallBand(b.x - 40, b.x + b.w + 40)}
-      {rect(b, 'cut', board)}
-      {brackets.map(h => <g key={h.id} className="plan-hidden"><polygon points={ina(h.box!).arm.map(([x, z]) => P(x, z).join(',')).join(' ')}/><line x1={X(h.box!.x + h.box!.w / 2)} x2={X(h.box!.x + h.box!.w / 2)} y1={Y(b.z + b.d) - 6} y2={Y(b.z) + 6}/></g>)}
-      {dimension(P(b.x + b.w, b.z), P(b.x + b.w, b.z + b.d), fmt(b.d) + ' mm', -28)}
-      {dimension(P(b.x, b.z), P(b.x + b.w, b.z), fmt(b.w) + ' mm', -54)}
-      {stops.slice(1).map((s, n) => dimension(P(stops[n], b.z), P(s, b.z), fmt(round(s - stops[n])), -22, 'chain'))}
-      <text className="plan-caption" x="330" y="376" textAnchor="middle">{board.id} seen from above · {brackets.length} bracket centres from its left end</text>
-    </svg>
+    return (
+      <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing" onKeyDown={rove}>
+        {defs}
+        {wallBand(b.x - 40, b.x + b.w + 40)}
+        {rect(b, 'cut', board)}
+        {brackets.map(h => (
+          <g key={h.id} className="plan-hidden">
+            <polygon
+              points={ina(h.box!)
+                .arm.map(([x, z]) => P(x, z).join(','))
+                .join(' ')}
+            />
+            <line x1={sx(h.box!.x + h.box!.w / 2)} x2={sx(h.box!.x + h.box!.w / 2)} y1={sy(b.z + b.d) - 6} y2={sy(b.z) + 6} />
+          </g>
+        ))}
+        {dimension(P(b.x + b.w, b.z), P(b.x + b.w, b.z + b.d), fmt(b.d) + ' mm', -28)}
+        {dimension(P(b.x, b.z), P(b.x + b.w, b.z), fmt(b.w) + ' mm', -54)}
+        {stops.slice(1).map((s, n) => dimension(P(stops[n], b.z), P(s, b.z), fmt(round(s - stops[n])), -22, 'chain'))}
+        <text className="plan-caption" x="330" y="376" textAnchor="middle">
+          {board.id} seen from above · {brackets.length} bracket centres from its left end
+        </text>
+      </svg>
+    )
   }
 
   const H = d.height
@@ -93,16 +155,24 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
     if (!door) continue
     const b = part.box
     if (door.hand && fronts === 'open') {
-      const a = door.angle * Math.PI / 180
+      // The arc shows the hinge's full swing; a leaf that meets its neighbour is drawn where they touch.
       const dir = door.hand === 'left' ? 1 : -1
-      const map = (u: number, v: number): [number, number] => P(door.pivot + dir * (u * Math.cos(a) + v * Math.sin(a)), -u * Math.sin(a) + v * Math.cos(a))
+      const turn =
+        (deg: number) =>
+        (u: number, v: number): [number, number] => {
+          const a = (deg * Math.PI) / 180
+          return P(door.pivot + dir * (u * Math.cos(a) + v * Math.sin(a)), -u * Math.sin(a) + v * Math.cos(a))
+        }
+      const map = turn(door.limit?.angle ?? door.angle)
       const corners = [map(0, 0), map(b.w, 0), map(b.w, b.d), map(0, b.d)]
       const start = P(door.pivot + dir * b.w, 0)
-      const end = map(b.w, 0)
-      fill.push(<g key={part.id} className={'drawing-part plan-door' + (selected === part.id ? ' draw-selected' : '')} {...attr(part)}>
-        <path className="plan-swing" d={'M' + start.join(',') + ' A' + b.w * scale + ' ' + b.w * scale + ' 0 0 ' + (dir > 0 ? 1 : 0) + ' ' + end.join(',')}/>
-        <polygon className="surface" points={corners.map(c => c.join(',')).join(' ')}/>
-      </g>)
+      const end = turn(door.angle)(b.w, 0)
+      fill.push(
+        <g key={part.id} className={'drawing-part plan-door' + (selected === part.id ? ' draw-selected' : '')} {...attr(part)}>
+          <path className="plan-swing" d={'M' + start.join(',') + ' A' + b.w * scale + ' ' + b.w * scale + ' 0 0 ' + (dir > 0 ? 1 : 0) + ' ' + end.join(',')} />
+          <polygon className="surface" points={corners.map(c => c.join(',')).join(' ')} />
+        </g>
+      )
     } else {
       fill.push(rect(fronts === 'open' ? openBox(d, part, bay) : b, 'door', part))
     }
@@ -113,15 +183,23 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
   }
   if (room > 0) {
     const short = hinged.length > 0 && room < reach
-    notes.push(<g key="room" className={'plan-room' + (short ? ' short' : '')}><line x1={X(-30)} x2={X(d.width + 30)} y1={Y(-room)} y2={Y(-room)}/><text x={X(d.width + 34)} y={Y(-room) + 4}>{short ? 'measured room ' + fmt(room) + ' mm · too short' : 'measured room ' + fmt(room) + ' mm'}</text></g>)
+    notes.push(
+      <g key="room" className={'plan-room' + (short ? ' short' : '')}>
+        <line x1={sx(-30)} x2={sx(d.width + 30)} y1={sy(-room)} y2={sy(-room)} />
+        <text x={sx(d.width + 34)} y={sy(-room) + 4}>
+          {short ? 'measured room ' + fmt(room) + ' mm · too short' : 'measured room ' + fmt(room) + ' mm'}
+        </text>
+      </g>
+    )
   }
-  if (fronts === 'open') for (const run of d.runs) {
-    const moved = run.ids.map(id => leaf(id)!).find(p => p && openBox(d, p, bay).x !== p.box.x)
-    if (moved) {
-      const [a, b] = [moved.box.x, openBox(d, moved, bay).x].sort((m, n) => m - n)
-      notes.push(dimension(P(a + moved.box.w / 2, 0), P(b + moved.box.w / 2, 0), fmt(run.access) + ' mm travel', -22, 'travel'))
+  if (fronts === 'open')
+    for (const run of d.runs) {
+      const moved = run.ids.map(id => leaf(id)!).find(p => p && openBox(d, p, bay).x !== p.box.x)
+      if (moved) {
+        const [a, b] = [moved.box.x, openBox(d, moved, bay).x].sort((m, n) => m - n)
+        notes.push(dimension(P(a + moved.box.w / 2, 0), P(b + moved.box.w / 2, 0), fmt(run.access) + ' mm travel', -22, 'travel'))
+      }
     }
-  }
   for (const b of d.bays) {
     if (d.bays.length > 4 && b.id !== bay) continue
     const clear = fronts === 'open' && b.access !== undefined ? b.access : b.width
@@ -129,19 +207,32 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
     const x0 = d.runs.length && fronts === 'open' && b.access !== undefined ? accessStart(d, b.id, bay) : b.x + (b.width - clear) / 2
     notes.push(dimension(P(x0, D * 0.55), P(x0 + clear, D * 0.55), label, 0, fronts === 'open' ? 'access' : ''))
   }
-  return <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing">
-    {defs}
-    {wallBand(-30, d.width + 30)}
-    {below.map(p => rect(p.box, 'below', p))}
-    {cut.map(p => rect(p.box, 'cut', p))}
-    {above.map(p => rect(p.box, 'above', p))}
-    {tracks.map(h => <line key={h.id} className="plan-track" x1={X(h.box!.x)} x2={X(h.box!.x + h.box!.w)} y1={Y(h.box!.z + h.box!.d / 2)} y2={Y(h.box!.z + h.box!.d / 2)}/>)}
-    {fill}
-    {dimension(P(0, D), P(d.width, D), fmt(d.width) + ' mm', 24)}
-    {dimension(P(0, 0), P(0, D), fmt(D) + ' mm', 30)}
-    {notes}
-    <text className="plan-caption" x="330" y="378" textAnchor="middle">Cut at {fmt(round(plane))} mm, seen from above · front at the bottom</text>
-  </svg>
+  return (
+    <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing" onKeyDown={rove}>
+      {defs}
+      {wallBand(-30, d.width + 30)}
+      {below.map(p => rect(p.box, 'below', p))}
+      {cut.map(p => rect(p.box, 'cut', p))}
+      {above.map(p => rect(p.box, 'above', p))}
+      {tracks.map(h => (
+        <line
+          key={h.id}
+          className="plan-track"
+          x1={sx(h.box!.x)}
+          x2={sx(h.box!.x + h.box!.w)}
+          y1={sy(h.box!.z + h.box!.d / 2)}
+          y2={sy(h.box!.z + h.box!.d / 2)}
+        />
+      ))}
+      {fill}
+      {dimension(P(0, D), P(d.width, D), fmt(d.width) + ' mm', 24)}
+      {dimension(P(0, 0), P(0, D), fmt(D) + ' mm', 30)}
+      {notes}
+      <text className="plan-caption" x="330" y="378" textAnchor="middle">
+        Cut at {fmt(round(plane))} mm, seen from above · front at the bottom
+      </text>
+    </svg>
+  )
 }
 
 /** Left edge of the reachable gap in a sliding bay with the other leaves parked. */

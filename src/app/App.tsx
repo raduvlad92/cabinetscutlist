@@ -1,0 +1,594 @@
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  Box,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  CloudCheck,
+  CloudOff,
+  FileDown,
+  Grid2X2,
+  Layers,
+  PanelTop,
+  Columns2,
+  Printer,
+  Redo2,
+  Ruler,
+  SquareDashedBottom,
+  Undo2,
+  Upload,
+  X
+} from 'lucide-react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { Controls, type Unit } from '../Controls'
+import { Drawing, type Fronts, type View } from '../Drawing'
+import { fmt, frameProject, type Design, type Intent, type Shelf, type Style } from '../model'
+import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
+import { cutCSV, fileSlug, readProject, saveDownload, shopCSV } from '../project'
+import { columnOptions, solve } from '../solver'
+import { insertShelf, shelfStep, snapShelf } from './edit'
+import { ErrorBoundary } from './ErrorBoundary'
+import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
+import { markTyping, useProject } from './useProject'
+
+const ControlsPane = memo(Controls)
+const OutputsPane = memo(Outputs)
+
+/** A callback with a stable identity that always runs the latest version, so memoised children stay still. */
+function useEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(handler)
+  latest.current = handler
+  return useCallback((...args: A) => latest.current(...args), [])
+}
+
+const VIEWS = [
+  { id: 'assembly', label: '3D', icon: Box },
+  { id: 'front', label: 'Front', icon: PanelTop },
+  { id: 'side', label: 'Side', icon: Columns2 },
+  { id: 'plan', label: 'Plan', icon: SquareDashedBottom }
+] as const
+const VIEW_NAMES: Record<View, string> = { assembly: '3D view', front: 'Front elevation', side: 'Side section', plan: 'Plan' }
+
+export function App() {
+  const { project, commit, update, undo, redo, replace, canUndo, canRedo, saved, problem, dismissProblem } = useProject()
+  const intent = project.intent
+  const [unit, setUnit] = useState<Unit>('mm')
+  const [view, setView] = useState<View>('assembly')
+  const [fronts, setFronts] = useState<Fronts>('closed')
+  const [tab, setTab] = useState<OutputTab>('cuts')
+  const [selected, setSelected] = useState('')
+  const [bay, setBay] = useState(0)
+  const [invalid, setInvalid] = useState<Record<string, string>>({})
+  const [optionIndex, setOptionIndex] = useState(0)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [conversion, setConversion] = useState<{ doors: Style; reuse: boolean } | null>(null)
+  const [printing, setPrinting] = useState(false)
+  const importInput = useRef<HTMLInputElement>(null)
+  const stage = useRef<HTMLElement>(null)
+
+  // The drawing and lists follow the inputs a moment later when a solve is slow, so typing never stalls.
+  const settled = useDeferredValue(intent)
+  const wall = intent.form === 'wall'
+  const proposed = useMemo(
+    () => (conversion && settled.form === 'wall' ? frameProject(settled, conversion.doors, conversion.reuse) : null),
+    [settled, conversion]
+  )
+  const result = useMemo(() => solve(proposed ?? settled), [proposed, settled])
+  const wallDesign = useMemo(() => (proposed ? solve(settled).requested : null), [proposed, settled])
+  const incomplete = Object.values(invalid)
+  const alternative = result.options[optionIndex] ?? result.options[0]
+  const conditional = !alternative ? (result.conditional[optionIndex] ?? result.conditional[0]) : undefined
+  const option = alternative ?? conditional
+  const design = option?.design ?? result.requested
+  const kind = alternative ? 'alternative' : conditional ? 'conditional' : 'none'
+  const status = incomplete.length
+    ? 'Previous numeric result'
+    : proposed
+      ? 'Conversion preview' + (alternative ? ' · Closest option' : conditional ? ' · Conditional option' : '')
+      : alternative
+        ? 'Closest option'
+        : conditional
+          ? 'Conditional option'
+          : design.issues.length
+            ? 'Requested outline'
+            : 'Current design'
+  const current = status === 'Current design'
+  const enabled = !incomplete.length && !conditional && !proposed && !design.issues.length
+  const selection = (design.parts.some(p => p.id === selected) ? selected : '') || design.parts.find(p => p.role === 'Shelf')?.id || ''
+  const chosenPart = design.parts.find(p => p.id === selection)
+  const selectedShelf = intent.shelves.find(s => s.id === (chosenPart?.shelfId ?? selected)) ?? intent.shelves[0]
+  const bayCount = Math.max(1, intent.bayMode === 'auto' ? result.requested.bayCount : Math.min(12, Math.floor(intent.bays)))
+  const activeBay = Math.max(0, Math.min(bay, bayCount - 1))
+  const drawingBay = Math.min(bay, Math.max(0, design.bays.length - 1))
+  const diff = useMemo(() => (proposed && wallDesign ? conversionDiff(wallDesign, design) : null), [proposed, wallDesign, design])
+  const columns = useMemo(
+    () => (!proposed && !option && settled.form === 'case' ? columnOptions(settled, result.requested) : null),
+    [proposed, option, settled, result]
+  )
+  const outline = option ? result.requested : undefined
+  const unitValue = (n: number) => fmt(unit === 'cm' ? n / 10 : n)
+
+  const change = useEvent((patch: Partial<Intent>) => {
+    update(patch)
+    setOptionIndex(0)
+  })
+  const metadata = useEvent((patch: { name?: string; room?: string }) => commit(p => ({ ...p, ...patch })))
+  const stepBack = useEvent(() => {
+    undo()
+    setOptionIndex(0)
+    setConversion(null)
+  })
+  const stepForward = useEvent(() => {
+    redo()
+    setOptionIndex(0)
+    setConversion(null)
+  })
+  const report = useCallback(
+    (id: string, label: string | null) =>
+      setInvalid(previous => {
+        if ((label === null && !(id in previous)) || previous[id] === label) return previous
+        const next = { ...previous }
+        if (label === null) delete next[id]
+        else next[id] = label
+        return next
+      }),
+    []
+  )
+  const select = useEvent((id: string) => {
+    const part = design.parts.find(p => p.id === id)
+    if (part?.bay !== null && part?.bay !== undefined) setBay(part.bay)
+    setSelected(id)
+    if (part?.role === 'Door' && fronts === 'hidden') setFronts('closed')
+  })
+  const updateShelf = useEvent((id: string, patch: Partial<Shelf>) => change({ shelves: intent.shelves.map(s => (s.id === id ? { ...s, ...patch } : s)) }))
+  const remove = useEvent((id: string) => {
+    change({ shelves: intent.shelves.filter(s => s.id !== id) })
+    setSelected('')
+  })
+  const add = useEvent((id?: string) => {
+    if (intent.shelves.length >= 100) return
+    const next = insertShelf(
+      intent,
+      result.requested,
+      intent.shelves.find(s => s.id === id)
+    )
+    change(next)
+    setSelected(next.shelves.at(-1)!.id)
+  })
+  const convert = useEvent((doors: Style) => {
+    setConversion({ doors, reuse: false })
+    setOptionIndex(0)
+    setFronts('closed')
+    if (window.innerWidth < 780) {
+      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      requestAnimationFrame(() => stage.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }))
+    }
+  })
+  const apply = useEvent(() => {
+    if (conditional || incomplete.length || design.issues.length) return
+    change(design.intent)
+    setConversion(null)
+    setOptionIndex(0)
+  })
+
+  /** Drag or arrow-key a shelf in the front or side view. A whole drag is one undo step. */
+  const drag = useRef<{ id: string; y: number; pushed: boolean } | null>(null)
+  const moveShelf = useEvent((partId: string, delta: number, phase: 'start' | 'move' | 'end' | 'step' | 'cancel', large?: boolean) => {
+    const part = result.requested.parts.find(p => p.id === partId)
+    const shelf = intent.shelves.find(s => s.id === part?.shelfId)
+    if (phase === 'cancel') {
+      drag.current = null
+      return
+    }
+    if (!part || !shelf || proposed || option || (shelf.reuse && !wall)) return
+    const bayIndex = part.bay ?? 0
+    const rule = intent.bayRules[bayIndex]
+    if (!wall && (rule?.mode ?? intent.mode) !== 'manual') return
+    const perBay = !wall && result.requested.bayCount > 1
+    const read = (i: Intent) => (perBay ? (i.bayRules[bayIndex]?.positions?.[shelf.id] ?? shelf.y) : i.shelves.find(s => s.id === shelf.id)!.y)
+    const write = (i: Intent, y: number): Intent => {
+      const snapped = snapShelf(i, shelf, y)
+      if (!perBay) return { ...i, shelves: i.shelves.map(s => (s.id === shelf.id ? { ...s, y: snapped } : s)) }
+      const r = i.bayRules[bayIndex] ?? {}
+      return { ...i, bayRules: { ...i.bayRules, [bayIndex]: { ...r, positions: { ...r.positions, [shelf.id]: snapped } } } }
+    }
+    if (phase === 'step') {
+      commit(p => ({ ...p, intent: write(p.intent, read(p.intent) + shelfStep(p.intent, shelf, Math.sign(delta), !!large)) }))
+      return
+    }
+    if (phase === 'start') {
+      drag.current = { id: partId, y: read(intent), pushed: false }
+      return
+    }
+    const d = drag.current
+    if (!d || d.id !== partId) return
+    if (phase === 'end') drag.current = null
+    if (Math.abs(delta) < 0.5) return
+    const first = !d.pushed
+    d.pushed = true
+    commit(p => ({ ...p, intent: write(p.intent, d.y + delta) }), first ? 'new' : 'join')
+  })
+
+  const download = (type: 'project' | 'cuts' | 'shopping') => {
+    const name = fileSlug(project.name)
+    if (type === 'project') saveDownload(name + '.boardform.json', JSON.stringify(project, null, 2) + '\n', 'application/json')
+    else if (enabled) saveDownload(name + '-' + type + '.csv', type === 'cuts' ? cutCSV(design, status) : shopCSV(design, status), 'text/csv;charset=utf-8')
+    setExportOpen(false)
+  }
+  const importFile = async (file?: File) => {
+    if (!file) return
+    try {
+      if (file.size > 1024 * 1024) throw new Error('size')
+      replace(readProject(await file.text()))
+      setConversion(null)
+      setSelected('')
+      setBay(0)
+      setInvalid({})
+      setMessage('Project imported.')
+    } catch {
+      setMessage('This file could not be imported. Choose a project saved from Boardform (a .boardform.json file under 1 MB).')
+    }
+    setExportOpen(false)
+    if (importInput.current) importInput.current.value = ''
+  }
+  /** The print layout is built only when it is about to be printed. */
+  const print = useEvent(() => {
+    setExportOpen(false)
+    flushSync(() => setPrinting(true))
+    window.print()
+  })
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const editing = e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
+      if (e.key === 'Escape' && !editing) {
+        setExportOpen(false)
+        setConversion(null)
+      }
+      if (!(e.metaKey || e.ctrlKey) || editing) return
+      if (e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) stepForward()
+        else stepBack()
+      }
+      if (e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        stepForward()
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [stepBack, stepForward])
+  useEffect(() => {
+    const media = window.matchMedia('print')
+    const before = () => flushSync(() => setPrinting(true))
+    const after = () => setPrinting(media.matches)
+    const changed = () => (media.matches ? before() : after())
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    media.addEventListener('change', changed)
+    return () => {
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+      media.removeEventListener('change', changed)
+    }
+  }, [])
+
+  const counts = summary(design)
+  const caseDrawing = design.intent.form === 'case'
+  const kindLabel = result.requested.intent.form === intent.form ? result.requested.label : wall ? 'Wall shelves' : 'Open bookcase'
+  const notice = message || problem
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="21" height="21" rx="2.5" />
+            <path d="M3.5 11h21M3.5 18h21M14 11v7" />
+          </svg>
+          <span>boardform</span>
+        </div>
+        <div className="project-title">
+          <h1 className="sr-only">{project.name || 'Untitled project'}</h1>
+          <input
+            aria-label="Project name"
+            maxLength={200}
+            value={project.name}
+            onChange={e => {
+              markTyping()
+              metadata({ name: e.target.value })
+            }}
+            placeholder="Untitled project"
+          />
+          <span className="project-kind">{kindLabel}</span>
+          {project.room && <span className="project-room">{project.room}</span>}
+        </div>
+        <div className="topbar-actions">
+          <span className="saved" role="status">
+            {saved ? <CloudCheck size={15} /> : <CloudOff size={15} />}
+            <span>{saved ? 'Saved on this device' : 'Not saved on this device'}</span>
+          </span>
+          <div className="history-actions" role="group" aria-label="History">
+            <button type="button" className="icon-button" aria-label="Undo" title="Undo" onClick={stepBack} disabled={!canUndo}>
+              <Undo2 size={17} />
+            </button>
+            <button type="button" className="icon-button" aria-label="Redo" title="Redo" onClick={stepForward} disabled={!canRedo}>
+              <Redo2 size={17} />
+            </button>
+          </div>
+          <div className="unit-switch" role="group" aria-label="Display units">
+            <button type="button" aria-pressed={unit === 'mm'} onClick={() => setUnit('mm')}>
+              mm
+            </button>
+            <button type="button" aria-pressed={unit === 'cm'} onClick={() => setUnit('cm')}>
+              cm
+            </button>
+          </div>
+          <div className="export-wrap">
+            <button type="button" className="button primary export-button" aria-expanded={exportOpen} onClick={() => setExportOpen(!exportOpen)}>
+              <ArrowDownToLine size={16} />
+              <span>Export</span>
+              <ChevronDown size={14} />
+            </button>
+            {exportOpen && (
+              <div className="export-menu">
+                <button type="button" onClick={() => download('project')}>
+                  <FileDown size={17} /> Save project JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportOpen(false)
+                    importInput.current?.click()
+                  }}
+                >
+                  <Upload size={16} /> Import project JSON
+                </button>
+                <hr />
+                <button type="button" disabled={!enabled} onClick={() => download('cuts')}>
+                  <ArrowDownToLine size={16} /> Download cut CSV
+                </button>
+                <button type="button" disabled={!enabled} onClick={() => download('shopping')}>
+                  <ArrowDownToLine size={16} /> Download shopping CSV
+                </button>
+                <button type="button" disabled={!enabled} onClick={print}>
+                  <Printer size={16} /> Print A4 plan
+                </button>
+              </div>
+            )}
+          </div>
+          <input
+            ref={importInput}
+            type="file"
+            accept=".json,application/json"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Import Boardform file"
+            onChange={e => void importFile(e.target.files?.[0])}
+          />
+        </div>
+      </header>
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => {
+              setMessage('')
+              dismissProblem()
+            }}
+            aria-label="Dismiss message"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      <main className="workspace">
+        <ErrorBoundary label="The settings" resetKey={intent}>
+          <ControlsPane
+            intent={intent}
+            room={project.room}
+            update={change}
+            metadata={metadata}
+            updateShelf={updateShelf}
+            add={add}
+            remove={remove}
+            selected={selectedShelf}
+            select={select}
+            convert={convert}
+            unit={unit}
+            missing={report}
+            design={design}
+            bay={activeBay}
+            setBay={setBay}
+            resolvedBays={result.requested.bayCount || 1}
+          />
+        </ErrorBoundary>
+        <div className="centre">
+          <section className="panel stage-panel" ref={stage} aria-label="Live drawing">
+            <div className="stage-toolbar">
+              <div className="segmented view-tabs" role="group" aria-label="Drawing view">
+                {VIEWS.map(({ id, label, icon: Icon }) => (
+                  <button type="button" key={id} onClick={() => setView(id)} aria-pressed={view === id}>
+                    <Icon size={14} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {caseDrawing && design.intent.doors !== 'none' && (
+                <div className="front-toolbar">
+                  <span id="fronts-label">Fronts</span>
+                  <div className="segmented" role="group" aria-labelledby="fronts-label">
+                    {(['closed', 'open', 'hidden'] as const).map(s => (
+                      <button type="button" key={s} onClick={() => setFronts(s)} aria-pressed={s === fronts}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  {design.bays.length > 1 && fronts !== 'hidden' && (
+                    <label className="drawing-bay">
+                      Access
+                      <select aria-label="Preview access to bay" value={drawingBay} onChange={e => setBay(Number(e.target.value))}>
+                        {design.bays.map(b => (
+                          <option key={b.id} value={b.id}>
+                            Bay {b.id + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="drawing-stage" data-view={view}>
+              <span className="stage-label">{VIEW_NAMES[view]}</span>
+              {!current && <div className="stage-status">{status}</div>}
+              <ErrorBoundary label="The drawing" resetKey={design}>
+                <Drawing
+                  interactive
+                  design={design}
+                  view={view}
+                  fronts={fronts}
+                  selected={selection}
+                  onSelect={select}
+                  outline={outline}
+                  bay={drawingBay}
+                  fresh={diff?.added}
+                  onMove={moveShelf}
+                />
+              </ErrorBoundary>
+              <span className="stage-scale">
+                <Ruler size={13} /> {view === 'assembly' ? 'Drag to turn, scroll to zoom' : unit === 'cm' ? 'Drawing dimensions in mm' : 'mm'}
+              </span>
+            </div>
+            <div className="drawing-caption">
+              <span>{chosenPart ? chosenPart.id + ' · ' + chosenPart.label : design.label}</span>
+              <span>
+                {chosenPart
+                  ? unitValue(chosenPart.a) + ' × ' + unitValue(chosenPart.b) + ' × ' + unitValue(chosenPart.t) + ' ' + unit
+                  : 'Select a board to inspect'}
+              </span>
+            </div>
+          </section>
+          <div className="overview panel" role="group" aria-label="Part summary">
+            {counts.map(({ icon: Icon, value, label }) => (
+              <div key={label}>
+                <span className="overview-icon">
+                  <Icon size={17} />
+                </span>
+                <span>
+                  <strong>{value}</strong>
+                  <small>{label}</small>
+                </span>
+              </div>
+            ))}
+          </div>
+          <a href="#workshop" className="button mobile-list">
+            Cut list and shopping <ArrowDown size={16} />
+          </a>
+          {incomplete.length > 0 && (
+            <div className="notice alert" role="status">
+              <CircleAlert size={17} />
+              <div>
+                <strong>Complete {incomplete.join(', ')}</strong>
+                <p>The preceding numeric result is displayed. Workshop exports are paused.</p>
+              </div>
+            </div>
+          )}
+          {proposed && conversion && (
+            <ConversionPanel
+              conversion={conversion}
+              setConversion={next => {
+                setOptionIndex(0)
+                setConversion(next)
+              }}
+              diff={diff}
+              intent={intent}
+              design={design}
+              blocked={!!conditional || !!incomplete.length || !!design.issues.length}
+              apply={apply}
+            />
+          )}
+          {columns && (
+            <ColumnsCard
+              columns={columns}
+              doors={intent.doors}
+              choose={bays => change({ bays, bayMode: 'set', scope: intent.scope === 'all' || intent.scope < bays ? intent.scope : 'all' })}
+            />
+          )}
+          {!proposed && wall && intent.shelves.length >= 2 && <FramePrompt convert={convert} />}
+          <div aria-live="polite">
+            {result.requested.issues.length > 0 && (
+              <RepairPanel
+                result={result}
+                option={option}
+                kind={kind}
+                index={optionIndex}
+                setIndex={setOptionIndex}
+                canApply={!conditional && !proposed && !incomplete.length}
+                apply={apply}
+              />
+            )}
+          </div>
+          {caseDrawing && design.bays.length > 0 && <Openings design={design} />}
+          {!design.issues.length && design.notes.length > 0 && (
+            <ul className="drawing-notes">
+              {design.notes.map(note => (
+                <li key={note}>
+                  <Check size={14} />
+                  {note}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <ErrorBoundary label="The workshop lists" resetKey={design}>
+          <OutputsPane
+            design={design}
+            status={status}
+            current={current}
+            enabled={enabled}
+            selected={selection}
+            select={select}
+            name={project.name}
+            tab={tab}
+            setTab={setTab}
+            unit={unit}
+            print={print}
+          />
+        </ErrorBoundary>
+      </main>
+      <footer className="app-footer">
+        <span>Boardform</span>
+        <span>{design.provisional[0] ?? 'Workshop drawings and cut dimensions'}</span>
+        <span>Everything stays in this browser</span>
+      </footer>
+      {enabled && printing && <PrintPlan design={design} name={project.name || 'Untitled project'} room={project.room} status={status} />}
+    </div>
+  )
+}
+
+function summary(d: Design) {
+  if (d.intent.form === 'wall') {
+    const shelves = d.parts.filter(p => p.role === 'Shelf')
+    const brackets = d.hardware.filter(h => h.sku.startsWith('10928-'))
+    return [
+      {
+        icon: Layers,
+        value: plural(shelves.length, 'wall shelf', 'wall shelves'),
+        label: shelves.length ? shelves.map(s => fmt(s.box.y + s.t)).join(', ') + ' mm elevation' : 'Shelf elevations'
+      },
+      { icon: Grid2X2, value: plural(brackets.length, 'bracket'), label: 'Wall supports' },
+      { icon: Ruler, value: fmt(d.intent.material.thickness) + ' mm', label: 'Board thickness' }
+    ]
+  }
+  return [
+    { icon: Layers, value: plural(d.levels, 'level'), label: 'Storage levels' },
+    { icon: Grid2X2, value: plural(d.bays.length, 'bay'), label: plural(d.parts.length, 'board') },
+    { icon: Box, value: plural(d.doors.length, 'leaf', 'leaves'), label: 'Door fronts' }
+  ]
+}

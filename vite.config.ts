@@ -1,3 +1,5 @@
-import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-export default defineConfig({ plugins: [react()], base: './' })
+import { defineConfig } from 'vite'
+
+// The interactive 3D view (three.js) is its own lazily loaded chunk, so its size is expected.
+export default defineConfig({ plugins: [react()], base: './', build: { chunkSizeWarningLimit: 700 } })

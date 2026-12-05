@@ -9,7 +9,14 @@ const wall3 = addShelf(addShelf(defaultIntent))
 const order = (keys: string[]) => (id: string) => keys.indexOf(id)
 
 test('wall boards of different depths all have their back edge on the wall', () => {
-  const d = solve({ ...defaultIntent, shelves: [{ id: 'S01', width: 800, depth: 250, y: 1500 }, { id: 'S02', width: 800, depth: 200, y: 1100 }], nextId: 3 }).requested
+  const d = solve({
+    ...defaultIntent,
+    shelves: [
+      { id: 'S01', width: 800, depth: 250, y: 1500 },
+      { id: 'S02', width: 800, depth: 200, y: 1100 }
+    ],
+    nextId: 3
+  }).requested
   for (const p of d.parts) assert.equal(p.box.z + p.box.d, 250)
   for (const h of d.hardware.filter(h => h.box)) assert.equal(h.box!.z + h.box!.d, 250)
   assert.equal(d.parts.find(p => p.id === 'S02')!.box.z, 50)
@@ -35,8 +42,9 @@ test('3D view hides shelf ends behind the near side and puts closed doors in fro
   }
   const cabinet = solve(frameProject(wall3, 'hinged', false)).requested
   const keys = isoScene(cabinet, { fronts: 'closed' }).solids.map(s => s.key)
-  for (const door of cabinet.doors) for (const p of cabinet.parts.filter(p => p.role === 'Shelf' || p.role === 'Base' || p.role === 'Brace rail'))
-    assert.ok(keys.indexOf(p.id) < keys.indexOf(door.id), p.id + ' before ' + door.id)
+  for (const door of cabinet.doors)
+    for (const p of cabinet.parts.filter(p => p.role === 'Shelf' || p.role === 'Base' || p.role === 'Brace rail'))
+      assert.ok(keys.indexOf(p.id) < keys.indexOf(door.id), p.id + ' before ' + door.id)
 })
 
 test('3D open leaves show the face the camera really sees', () => {
