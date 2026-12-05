@@ -1,0 +1,197 @@
+import { recipe } from '../catalogue'
+import { fmt, round } from '../model'
+import { jointZ, type Frame } from './carcass'
+import type { Build } from './context'
+import { box, EPS, MAX_LEVELS, tenth } from './shared'
+
+/** Shelves and clear openings in each bay, from manual positions, a target count or the levels that fit. */
+export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): void {
+  const { i, p, d, r, t, H, D, cover, clearTop, clearH, bodyD, slideSetback } = build
+  const { issue, suggest, add, hw, many, up } = build
+  const sloped = cover.sloped
+  const hinge = p.hinge
+  for (const bay of d.bays) {
+    const n = bay.id
+    const config = i.bayRules[n] ?? {}
+    const mode = config.mode ?? i.mode
+    const levels = config.levels ?? i.levels
+    const hasDoor = frontBays.includes(bay)
+    const front = hasDoor && i.doors === 'sliding' ? slideSetback : hasDoor && i.doors === 'hinged' ? hinge.setback : 0
+    const railY = !i.back && r.brace === 'rail' ? railTop - recipe.railHeight : Infinity
+    const minOpening = (config.itemHeight ?? (r.itemHeight || (mode === 'auto' ? 200 : 0))) + r.hand
+    const pitch = r.grid > 0 && mode !== 'manual' ? Math.ceil((minOpening + t - EPS) / r.grid) * r.grid : minOpening + t
+    const max = Math.max(0, Math.min(MAX_LEVELS, 1 + Math.floor((clearH - minOpening + EPS) / pitch)))
+    if (mode === 'target' && (!Number.isInteger(levels) || levels < 1 || levels > MAX_LEVELS)) {
+      issue('Bay ' + (n + 1) + ' storage levels', levels, '1–' + MAX_LEVELS, 'Enter a whole storage level count.', 'levels', '')
+      const corrected = Math.max(1, Math.min(MAX_LEVELS, Math.round(levels)))
+      if (config.levels === undefined) suggest({ levels: corrected }, 'levels')
+      else suggest({ bayRules: { ...i.bayRules, [n]: { ...config, levels: corrected } } }, 'levels')
+    }
+    if (max === 0 || (mode === 'target' && levels > max)) {
+      issue(
+        'Bay ' + (n + 1) + ' storage levels',
+        mode === 'auto' ? minOpening : levels,
+        mode === 'auto' ? clearH : max,
+        mode === 'auto' ? 'No compartment can fit the requested item with hand clearance.' : 'Shelf thickness and useful opening height exceed the case.',
+        mode === 'auto' ? 'height' : 'levels',
+        mode === 'auto' ? 'mm' : ''
+      )
+      if (max && mode !== 'auto') {
+        if (config.levels === undefined) suggest({ levels: max }, 'levels')
+        else suggest({ bayRules: { ...i.bayRules, [n]: { ...config, levels: max } } }, 'levels')
+      }
+      const want = mode === 'auto' ? 1 : Math.max(1, Math.ceil(levels))
+      const required = (want - 1) * pitch + minOpening + 2 * t
+      suggest({ height: up(Math.max(H, required)) }, 'height')
+    }
+    const count = Math.min(MAX_LEVELS, Math.max(0, Math.floor(mode === 'auto' ? max - 1 : levels - 1)))
+    const originals = [...i.shelves].sort((a, b) => a.y - b.y)
+    let previousY = 0
+    const requested =
+      mode === 'manual'
+        ? i.shelves.filter(s => !config.omit?.includes(s.id)).map(s => ({ ...s, y: config.positions?.[s.id] ?? s.y }))
+        : Array.from({ length: count }, (_, index) => {
+            const s = originals[index]
+            const delta = ((clearH + t) * (index + 1)) / (count + 1)
+            const latest = clearH - minOpening - (count - index - 1) * pitch
+            const offset = r.grid ? Math.max(previousY + pitch, Math.floor((Math.min(delta, latest) + EPS) / r.grid) * r.grid) : delta
+            previousY = offset
+            const y = t + offset
+            return s ? { ...s, y: round(y) } : { id: 'AUTO' + (index + 1), width: 0, depth: 0, y: round(y), fixed: false, reuse: false }
+          })
+    if (mode !== 'manual' && i.shelves.some(s => s.reuse))
+      issue('Reused boards', 'Automatic positions', 'Manual layout', 'Keep reused boards in manual layout.', 'levels', '')
+    if (mode === 'auto' && max > 0)
+      d.notes.push('Bay ' + (n + 1) + ' fits ' + max + ' storage ' + (max === 1 ? 'level' : 'levels') + ' at ' + fmt(minOpening) + ' mm minimum clear height.')
+    const sorted = requested.sort((a, b) => a.y - b.y || a.id.localeCompare(b.id))
+    // Rear rails take a board thickness off anything level with them; a slope limits what fits at height `reach`.
+    // A shelf cut back to clear the slope is taken down to a whole millimetre.
+    const clippedDepth = (from: number, to: number, reach = to) => {
+      const full = bodyD - front - (to > railY + EPS && from < railTop - EPS ? t : 0),
+        under = cover.reach(reach) - front
+      return round(under < full - EPS ? Math.floor(under + EPS) : full)
+    }
+    bay.shelfDepth = round(bodyD - front)
+    let floor = t
+    const appendOpening = (ceiling: number, id: string) => {
+      const height = round(ceiling - floor)
+      const depth = clippedDepth(floor, ceiling, floor + minOpening)
+      bay.openings.push({ y: floor, height, depth })
+      if (height + EPS < minOpening && (mode === 'manual' || (max > 0 && (mode === 'auto' || levels <= max)))) {
+        issue(id, height, minOpening, 'This compartment is below the requested clear height.', 'height')
+        if (id === 'Bay ' + (n + 1)) suggest({ height: up(H + minOpening - height) }, 'height')
+      }
+      if (depth + EPS < r.itemDepth) {
+        issue(id, depth, r.itemDepth, 'Front fittings or rear bracing reduce usable depth.', 'depth')
+        suggest({ depth: up(D + r.itemDepth - depth) }, 'depth')
+      }
+    }
+    for (const s of sorted) {
+      const id = n ? s.id + '-B' + (n + 1) : s.id
+      const fit = s.fixed || s.reuse ? 0 : r.fit
+      const a = round(bay.width - 2 * fit)
+      const shelfT = s.reuse ? (s.reuseThickness ?? t) : t
+      const maxDepth = clippedDepth(s.y - shelfT, s.y)
+      const depth = s.reuse ? s.depth : (s.cutDepth ?? maxDepth)
+      if (!s.reuse && s.cutDepth !== undefined && s.cutDepth > maxDepth + EPS) {
+        issue(id, s.cutDepth, round(maxDepth), 'This shelf depth exceeds the available opening.', 'depth')
+        suggest({ depth: up(D + s.cutDepth - maxDepth) }, 'depth')
+      }
+      if (mode === 'manual' && r.grid && !s.fixed && !s.reuse) {
+        const gridY = round(t + r.grid * Math.round((s.y - t) / r.grid))
+        if (Math.abs(gridY - s.y) > EPS) {
+          issue(id, s.y, gridY, 'Adjustable shelf elevation does not match the pin grid.', 'levels')
+          if (gridY - shelfT >= floor && gridY <= clearTop)
+            suggest({ bayRules: { ...i.bayRules, [n]: { ...config, positions: { ...config.positions, [s.id]: gridY } } } }, 'levels')
+        }
+      }
+      if (s.y - shelfT < floor - EPS || s.y > clearTop + EPS) {
+        issue(
+          id,
+          s.y,
+          fmt(floor + shelfT) + '–' + fmt(clearTop),
+          sloped && s.y > clearTop ? 'The sloped top leaves no room for this shelf.' : 'Shelf elevation intersects an adjacent part.',
+          'height'
+        )
+        if (s.y > clearTop && !sloped) suggest({ height: up(s.y + t) }, 'height')
+        if (s.y > clearTop && sloped && mode === 'manual')
+          suggest({ bayRules: { ...i.bayRules, [n]: { ...config, omit: [...(config.omit ?? []), s.id] } } }, 'levels')
+      }
+      if (a <= 0 || depth < 55) {
+        issue(
+          id,
+          Math.min(a, depth),
+          '55 mm support depth',
+          sloped && depth < clippedDepth(s.y - shelfT, s.y, 0)
+            ? 'The sloped top leaves only ' + fmt(Math.max(0, tenth(depth))) + ' mm of depth at this height. Lower or leave out this shelf.'
+            : 'No board fits the shelf supports after fittings and clearances.',
+          'depth'
+        )
+        if (!s.reuse && s.cutDepth === undefined && depth < 55) suggest({ depth: up(D + 55 - depth) }, 'depth')
+        if (sloped && mode === 'manual') suggest({ bayRules: { ...i.bayRules, [n]: { ...config, omit: [...(config.omit ?? []), s.id] } } }, 'levels')
+        continue
+      }
+      if (s.reuse && (Math.abs(s.width - a) > EPS || depth > maxDepth + EPS || n > 0)) {
+        issue(
+          id,
+          fmt(s.width) + ' × ' + fmt(depth),
+          fmt(a) + ' × ≤ ' + fmt(maxDepth),
+          'Locked existing board requires a matching bay and enough depth.',
+          'width',
+          ''
+        )
+        if (n === 0 && Math.abs(s.width - a) > EPS) suggest({ width: round((s.width + 2 * fit + t) * bays + t) }, 'width')
+        if (depth > maxDepth + EPS) suggest({ depth: up(D + depth - maxDepth) }, 'depth')
+        if (bays > 1) suggest({ bays: 1 }, 'bays')
+      }
+      appendOpening(s.y - shelfT, id)
+      floor = s.y
+      const x = round(bay.x + fit)
+      const sides = [n ? 'D' + n : 'F-L', n === bays - 1 ? 'F-R' : 'D' + (n + 1)]
+      const rear = round(front + depth)
+      const holeZ = jointZ(front, rear)
+      const fixed = !!(s.fixed || s.reuse)
+      const underside = s.y - shelfT
+      add(
+        id,
+        'Shelf',
+        s.fixed || s.reuse ? 'Fixed shelf' : 'Adjustable shelf',
+        box(x, s.y - shelfT, front, s.reuse ? s.width : a, shelfT, depth),
+        s.reuse ? s.width : a,
+        depth,
+        {
+          bay: n,
+          shelfId: s.id,
+          existing: s.reuse,
+          t: shelfT,
+          drilling: fixed
+            ? 'Underside: transfer holes from angles at both ends, ' + holeZ.map(z => fmt(z - front)).join(', ') + ' mm from front.'
+            : 'No board drilling. Four pins support the underside.'
+        }
+      )
+      sides.forEach((side, j) => {
+        const joining = d.parts.find(part => part.id === side)
+        if (joining)
+          joining.drilling +=
+            ' ' +
+            id +
+            ': ' +
+            (fixed ? 'set angle top flush with underside ' + fmt(underside) + ' mm up' : 'Ø5 × 8 pin centres ' + fmt(underside - 2.5) + ' mm up') +
+            ', ' +
+            holeZ.map(fmt).join(', ') +
+            ' mm from case front on bay ' +
+            (n + 1) +
+            ' face.'
+        holeZ.forEach((z, k) => {
+          const fastener = id + '-S' + j + k
+          if (fixed) {
+            hw(fastener, 'SHELF-ANGLE', [id, side], { box: box(j ? bay.x + bay.width - 20 : bay.x, underside - 20, z - 5, 20, 20, 10), assemblyOnly: true })
+            many(fastener + '-SC', 'BOARD-SCREW', [id, side], 2)
+          } else hw(fastener, 'PIN-5', [id, side], { box: box(j ? bay.x + bay.width - 9 : bay.x, underside - 5, z - 2.5, 9, 5, 5) })
+        })
+      })
+    }
+    appendOpening(clearTop, 'Bay ' + (n + 1))
+    d.levels += bay.openings.length
+  }
+}
