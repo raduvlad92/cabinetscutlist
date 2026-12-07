@@ -1,17 +1,22 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const hostedUrl = process.env.BOARDFORM_TEST_URL
+const localUrl = 'http://127.0.0.1:4173'
+
 export default defineConfig({
   testDir: 'tests',
   testMatch: '*.spec.ts',
   fullyParallel: true,
-  use: { baseURL: 'http://127.0.0.1:4173', channel: 'chrome', trace: 'retain-on-failure' },
+  use: { baseURL: hostedUrl ?? localUrl, channel: 'chrome', trace: 'retain-on-failure' },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
     { name: 'phone', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } }
   ],
-  webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI
-  }
+  webServer: hostedUrl
+    ? undefined
+    : {
+        command: `npm run ${process.env.CI ? 'preview' : 'dev'} -- --host 127.0.0.1 --port 4173 --strictPort`,
+        url: localUrl,
+        reuseExistingServer: !process.env.CI
+      }
 })
