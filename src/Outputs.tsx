@@ -22,7 +22,7 @@ type Props = {
 export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print }: Props) {
   const cutGroups = groupParts(d.parts)
   const newCuts = d.parts.filter(p => !p.existing).length
-  const boards = d.parts.filter(p => p.role === 'Shelf').length
+  const fittings = d.purchases.filter(p => !p.sku.startsWith('STOCK-') && p.sku !== 'WALL-UNKNOWN' && (p.packs > 0 || p.supplied > 0)).length
   const wall = d.intent.form === 'wall'
   const brackets = d.hardware.filter(h => h.sku.startsWith('10928-')).length
   const show = (n: number) => fmt(unit === 'cm' ? n / 10 : n)
@@ -187,7 +187,7 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
         </div>
       </section>
       <section className="panel bill-panel">
-        <h3>{wall ? 'Materials at a glance' : 'Build summary'}</h3>
+        <h3>Materials at a glance</h3>
         {hasLists && (
           <>
             <div>
@@ -195,20 +195,30 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
                 <Layers size={16} />
               </span>
               <span>
-                <strong>{wall ? d.intent.material.name : 'Shelf boards'}</strong>
-                <small>{wall ? d.intent.material.thickness + ' mm panel stock' : 'Base and top counted separately'}</small>
+                <strong>Sheets to buy</strong>
+                <small>{sheetSummary(d)}</small>
               </span>
-              <b>{wall ? newCuts : boards}</b>
+              <b>{d.sheets.length}</b>
+            </div>
+            <div>
+              <span className="summary-icon wood-icon">
+                <Ruler size={16} />
+              </span>
+              <span>
+                <strong>Boards to cut</strong>
+                <small>{d.parts.length > newCuts ? d.parts.length - newCuts + ' reused as they are' : 'Finished sizes in the cut list'}</small>
+              </span>
+              <b>{newCuts}</b>
             </div>
             <div>
               <span className="summary-icon">
                 <Wrench size={16} />
               </span>
               <span>
-                <strong>{wall ? 'Wall brackets' : 'Door leaves'}</strong>
-                <small>{wall ? 'Element System Ina' : 'Hinged or sliding fronts'}</small>
+                <strong>{wall ? 'Wall brackets' : 'Fittings'}</strong>
+                <small>{wall ? 'Element System Ina, with screws' : fittings + ' items: hinges, screws, pins and more'}</small>
               </span>
-              <b>{wall ? brackets : d.doors.length}</b>
+              <b>{wall ? brackets : fittings}</b>
             </div>
           </>
         )}
@@ -220,6 +230,19 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
       </section>
     </aside>
   )
+}
+
+/** The sheets to buy by material, and how little of a single sheet a small project uses. */
+function sheetSummary(d: Design) {
+  const groups = new Map<string, number>()
+  // Carcass stock first, then thinner backs.
+  for (const s of [...d.sheets].sort((a, b) => b.t - a.t)) groups.set(s.material + ' ' + s.t + ' mm', (groups.get(s.material + ' ' + s.t + ' mm') ?? 0) + 1)
+  const sheet = d.sheets[0]
+  if (d.sheets.length === 1 && sheet) {
+    const used = sheet.placements.reduce((sum, p) => sum + p.a * p.b, 0) / (sheet.length * sheet.width)
+    if (used < 0.5) return [...groups.keys()][0] + ' · uses ' + Math.max(1, Math.round(used * 100)) + '%, an offcut will do'
+  }
+  return [...groups].map(([name, n]) => n + ' × ' + name).join(', ') + ' · ' + (sheet ? sheet.length + ' × ' + sheet.width : '')
 }
 
 /** One build step. Its drawing is made only while the step is open. */

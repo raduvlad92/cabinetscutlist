@@ -5,6 +5,7 @@ import { profiles } from '../src/catalogue'
 import { solve } from '../src/solver'
 import { groupParts } from '../src/workshop'
 import { readProject } from '../src/project'
+import { examples } from '../src/examples'
 
 const fixture = {
   ...profiles,
@@ -338,4 +339,13 @@ test('assembly fits captive fittings before the case closes and doors last', () 
     assert.ok(d.steps.at(-1)!.visible.length === d.parts.length)
   }
   assert.deepEqual(new Set(hinge.steps.at(-1)!.visible), new Set(hinge.parts.map(p => p.id)))
+})
+
+test('every first-run example builds as it stands and saves as a valid project', () => {
+  for (const example of examples) {
+    const d = solve(example.project.intent).requested
+    assert.deepEqual(d.issues, [], example.title)
+    assert.ok(d.parts.length > 0 && d.sheets.length > 0 && d.steps.length > 0, example.title)
+    assert.deepEqual(readProject(JSON.stringify(example.project)), example.project, example.title)
+  }
 })

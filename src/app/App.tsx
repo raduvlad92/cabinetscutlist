@@ -24,7 +24,8 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom'
 import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
-import { fmt, frameProject, type Design, type Intent, type Shelf, type Style } from '../model'
+import type { Example } from '../examples'
+import { defaultProject, fmt, frameProject, type Design, type Intent, type Shelf, type Style } from '../model'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
 import { cutCSV, fileSlug, readProject, saveDownload, shopCSV } from '../project'
 import { columnOptions, solve } from '../solver'
@@ -32,6 +33,7 @@ import { insertShelf, shelfStep, snapShelf } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
 import { markTyping, useProject } from './useProject'
+import { firstVisit, markWelcomeSeen, Welcome } from './Welcome'
 
 const ControlsPane = memo(Controls)
 const OutputsPane = memo(Outputs)
@@ -66,6 +68,7 @@ export function App() {
   const [message, setMessage] = useState('')
   const [conversion, setConversion] = useState<{ doors: Style; reuse: boolean } | null>(null)
   const [printing, setPrinting] = useState(false)
+  const [welcome, setWelcome] = useState(firstVisit)
   const importInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
 
@@ -98,6 +101,9 @@ export function App() {
   const current = status === 'Current design'
   const enabled = !incomplete.length && !conditional && !proposed && !design.issues.length
   const selection = (design.parts.some(p => p.id === selected) ? selected : '') || design.parts.find(p => p.role === 'Shelf')?.id || ''
+  // Until a part is picked, the caption and lists name the first shelf but the drawing marks nothing, so
+  // a fresh project shows no outline through its closed doors.
+  const highlight = selection === selected ? selection : ''
   const chosenPart = design.parts.find(p => p.id === selection)
   const selectedShelf = intent.shelves.find(s => s.id === (chosenPart?.shelfId ?? selected)) ?? intent.shelves[0]
   const bayCount = Math.max(1, intent.bayMode === 'auto' ? result.requested.bayCount : Math.min(12, Math.floor(intent.bays)))
@@ -158,14 +164,41 @@ export function App() {
     change(next)
     setSelected(next.shelves.at(-1)!.id)
   })
+  /** On a phone the drawing sits below the controls, so a change made elsewhere scrolls it into view. */
+  const showStage = () => {
+    if (window.innerWidth >= 780) return
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    requestAnimationFrame(() => stage.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }))
+  }
   const convert = useEvent((doors: Style) => {
     setConversion({ doors, reuse: false })
     setOptionIndex(0)
     setFronts('closed')
-    if (window.innerWidth < 780) {
-      const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      requestAnimationFrame(() => stage.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }))
-    }
+    showStage()
+  })
+  const closeWelcome = useEvent(() => {
+    setWelcome(false)
+    markWelcomeSeen()
+  })
+  const openExamples = useEvent(() => {
+    setWelcome(true)
+    window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  })
+  /** Start again from an example. It is one undo step, so the previous project is never lost. */
+  const start = useEvent((example: Example) => {
+    const edited = JSON.stringify(project) !== JSON.stringify(defaultProject)
+    replace(structuredClone(example.project))
+    setConversion(null)
+    setSelected('')
+    setBay(0)
+    setInvalid({})
+    setOptionIndex(0)
+    setFronts('closed')
+    setView('assembly')
+    setTab('cuts')
+    setMessage(edited ? 'Started a new project from the “' + example.title + '” example. Undo brings back your previous one.' : '')
+    closeWelcome()
+    showStage()
   })
   const apply = useEvent(() => {
     if (conditional || incomplete.length || design.issues.length) return
@@ -387,6 +420,7 @@ export function App() {
           </button>
         </div>
       )}
+      {welcome && <Welcome choose={start} close={closeWelcome} />}
       <main className="workspace">
         <ErrorBoundary label="The settings" resetKey={intent}>
           <ControlsPane
@@ -400,6 +434,7 @@ export function App() {
             selected={selectedShelf}
             select={select}
             convert={convert}
+            openExamples={openExamples}
             unit={unit}
             missing={report}
             design={design}
@@ -453,7 +488,7 @@ export function App() {
                   design={design}
                   view={view}
                   fronts={fronts}
-                  selected={selection}
+                  selected={highlight}
                   onSelect={select}
                   outline={outline}
                   bay={drawingBay}
