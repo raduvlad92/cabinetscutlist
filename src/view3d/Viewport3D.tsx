@@ -69,7 +69,7 @@ export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
     renderer.domElement.className = 'viewport-canvas'
     element.prepend(renderer.domElement)
 

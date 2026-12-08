@@ -1,6 +1,6 @@
 # Boardform
 
-A client-side shelf and cabinet configurator for cutting and assembling rectangular furniture at home. It opens with one 800 × 250 × 18 mm shelf and two wall brackets.
+A client-side shelf and cabinet configurator for cutting and assembling rectangular furniture at home. It opens with one 800 × 250 × 18 mm shelf and two wall brackets. On a first visit a short welcome offers five examples to start from (wall shelf, bookcase, cabinet with hinged doors, sliding-door sideboard, bookcase under an attic slope); **Examples** in the Configure column brings them back, and starting from one is a single undo step. After one visit the app also opens offline (a small service worker keeps the last copy).
 
 ## Run locally
 
@@ -36,6 +36,21 @@ The GitHub `production` environment holds the `CLOUDFLARE_ACCOUNT_ID` variable a
 - Build steps machine the panels flat, pre-fit hinge plates and track profiles before the case is closed, then assemble the frame, back or rails, wall restraint, shelves and finally hang the fronts. Every fitting appears in exactly one step.
 
 The cut list uses length × width, with the length following the specified grain axis. Uprights, backs and doors use their height as length. Track cuts are listed with the shopping items. Sheet layouts use a deterministic row-packing method with kerf, trims and allowed rotation.
+
+## What's missing
+
+Honest gaps a woodworker may hit today, roughly in order of how often:
+
+- **Millimetres and centimetres only.** No inches or fractions.
+- **No prices.** The shopping list gives quantities and packs, not costs.
+- **One sheet material at a time** (birch plywood by default; thickness, sheet size and name are editable in Build settings). No solid timber, MDF/melamine pricing, or edge-banding length.
+- **No drawers, overlay doors, face frames or plinths.** Fronts are inset hinged doors (Blum) or paired sliding doors (Hettich SlideLine 12); wall shelves use Element System Ina brackets only.
+- **Equal-width bays and full-height fronts only.** Bays can differ in shelf layout but not in width; a door always covers the whole height of its bay.
+- **Sloped ceilings come down toward the wall behind the furniture only.** A ceiling sloping across the width (along a gable wall) is not modelled.
+- **Cases wider than one sheet** (about 2.43 m) are offered at the sheet length; build longer runs as separate cases.
+- **The sheet layout is simple row packing**, good enough to count sheets but not an optimised nesting.
+- **No accounts or sharing links.** Projects live in this browser; move them between devices with Export → Save project JSON and Import project JSON.
+- **Not checked by a physical build.** Confirm hinge, track and bracket templates against the real fittings, and choose wall anchors for your wall.
 
 ## Construction data
 

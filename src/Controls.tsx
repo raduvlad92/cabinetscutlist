@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronsUpDown, Copy, LockKeyhole, Plus, Settings2, Trash2, UnlockKeyhole, X } from 'lucide-react'
+import { Box, ChevronDown, Copy, LayoutTemplate, LockKeyhole, Plus, Settings2, Trash2, UnlockKeyhole, X } from 'lucide-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   defaultIntent,
@@ -152,6 +152,7 @@ type Props = {
   selected: Shelf | undefined
   select: (s: string) => void
   convert: (doors: Style) => void
+  openExamples: () => void
   unit: Unit
   missing: Reporter
   design: Design
@@ -177,6 +178,7 @@ export function Controls({
   selected,
   select,
   convert,
+  openExamples,
   unit,
   missing,
   design,
@@ -254,6 +256,9 @@ export function Controls({
           <h2>Configure</h2>
           <p>{wall ? 'Wall shelf dimensions' : 'Cabinet dimensions and parts'}</p>
         </div>
+        <button type="button" className="text-button examples-button" onClick={openExamples}>
+          <LayoutTemplate size={14} /> Examples
+        </button>
       </div>
       <div className="controls-content">
         {wall && (
@@ -589,7 +594,7 @@ export function Controls({
         {wall && (
           <details className="disclosure parts-options">
             <summary>
-              <ChevronsUpDown size={16} /> Parts options <ChevronDown size={15} />
+              <Box size={16} /> Make it a bookcase or cabinet <ChevronDown size={15} />
             </summary>
             <div className="option-stack">
               <button className="button" onClick={() => convert('none')}>
