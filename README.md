@@ -13,6 +13,12 @@ npm run dev -- --host 127.0.0.1 --port 4173
 
 Open http://127.0.0.1:4173/. To make a static build, run `npm run build` and serve the contents of `dist/`. The build uses relative URLs and requires no API, account or database.
 
+## Deploy
+
+Merge a pull request to `main` to release to [cutlist.deletecookies.dev](https://cutlist.deletecookies.dev/). GitHub Actions runs the checks and browser tests against the production build, then uploads that build to the `cabinetscutlist` Cloudflare Worker. Each Worker version is tagged with the commit SHA. To revert a release immediately, select an earlier version in Cloudflare's Deployments tab, then revert the offending change in GitHub.
+
+The GitHub `production` environment holds the `CLOUDFLARE_ACCOUNT_ID` variable and the Worker-scoped `CLOUDFLARE_API_TOKEN` secret. The hostname is managed under the Worker's Custom Domains in Cloudflare. Run `BOARDFORM_TEST_URL=https://cutlist.deletecookies.dev npm run test:browser` to check the live release.
+
 ## Edit and take to the workshop
 
 - Add shelves and edit their dimensions, elevations and the spacing above the shelf below. Drag a shelf in the front or side view, or focus it and use the arrow keys (Shift for 10 mm); a whole drag is one undo step. Preview a bookcase or cabinet before applying the conversion: the preview lists the panels, supports and door fittings it adds, the brackets and wall fixings it replaces, and each board's new size and relative elevation. Existing boards can be reused at their original dimensions.
