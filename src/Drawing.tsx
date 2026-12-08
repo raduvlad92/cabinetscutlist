@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { fmt, round, type Box, type Design, type Part } from './model'
 import { IsoView } from './IsoView'
 import { PlanView } from './PlanView'
@@ -50,10 +50,53 @@ function Live3D(props: Props) {
 }
 
 export function Drawing(props: Props) {
-  if (props.view === 'plan')
-    return <PlanView design={props.design} fronts={props.fronts ?? 'closed'} selected={props.selected} onSelect={props.onSelect} bay={props.bay} />
   if (props.view === 'assembly') return props.interactive ? <Live3D {...props} /> : <IsoView {...props} fronts={props.fronts ?? 'closed'} />
-  return <Elevation {...props} />
+  const drawn =
+    props.view === 'plan' ? (
+      <PlanView design={props.design} fronts={props.fronts ?? 'closed'} selected={props.selected} onSelect={props.onSelect} bay={props.bay} />
+    ) : (
+      <Elevation {...props} />
+    )
+  return props.interactive ? <FitFrame>{drawn}</FitFrame> : drawn
+}
+
+function fitFrame(box: HTMLElement | null) {
+  const svg = box?.querySelector<SVGSVGElement>('svg.drawing')
+  if (!svg) return
+  const [cw, ch] = [svg.clientWidth, svg.clientHeight]
+  const k = Math.min(cw / 660, ch / 390)
+  let frame = '0 0 660 390'
+  if (k > 0 && k < 0.98) {
+    const b = svg.getBBox()
+    const [w, h] = [b.width + 20, b.height + 20]
+    const fitted = Math.min(cw / w, ch / h)
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2]
+    if (b.width > 0 && b.height > 0 && fitted > k) frame = fitted > 1 ? [x - cw / 2, y - ch / 2, cw, ch].join(' ') : [x - w / 2, y - h / 2, w, h].join(' ')
+  }
+  if (svg.getAttribute('viewBox') !== frame) svg.setAttribute('viewBox', frame)
+}
+
+/**
+ * The drawn views share a 660 × 390 frame with room for every dimension. On a narrow stage (a phone)
+ * that frame is cropped to what is drawn, so the measurements stay legible; it is never enlarged past
+ * one screen pixel per frame unit, the size the desktop shows.
+ */
+function FitFrame({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  // After every render (the drawing may have changed) and whenever the stage changes size.
+  useLayoutEffect(() => fitFrame(box.current))
+  useEffect(() => {
+    const element = box.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => fitFrame(element))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div className="fit-frame" ref={box}>
+      {children}
+    </div>
+  )
 }
 
 function Elevation({
@@ -319,7 +362,7 @@ function Elevation({
     dim.push(
       <g key="y" className="dimension">
         <path d={'M' + a.join(',') + ' v ' + (oy + 37 - a[1])} strokeDasharray="4 4" />
-        <text x={a[0] + (side ? 0 : -12)} y={oy + 53} textAnchor={side ? 'start' : 'middle'}>
+        <text className="floor-note" x={a[0] + (side ? 0 : -12)} y={oy + 53} textAnchor={side ? 'start' : 'middle'}>
           {fmt(b.y + b.h)} mm to floor
         </text>
       </g>
