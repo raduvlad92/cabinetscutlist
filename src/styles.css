@@ -496,6 +496,14 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
   .mobile-list {display:flex;justify-content:space-between;width:100%;color:var(--action)}
   .app-footer {margin-top:12px;padding:12px}
   .app-footer > span:last-child {display:none}
+  /* Finger-sized targets on a phone. */
+  .icon-button,.viewport-home {width:40px;height:40px}
+  .unit-switch button {min-height:32px;padding-inline:11px}
+  .project-title input {padding-block:8px}
+  .segmented button {min-height:36px}
+  .input-lock {width:36px;height:36px}
+  .text-button,.inline-actions button {min-height:40px}
+  .lock-list button {min-height:36px}
 }
 @media (max-width:380px) {
   .export-button span {display:none}

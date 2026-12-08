@@ -336,7 +336,7 @@ export function App() {
             }}
             placeholder="Untitled project"
           />
-          <span className="project-kind">{kindLabel}</span>
+          {kindLabel.toLowerCase() !== project.name.trim().toLowerCase() && <span className="project-kind">{kindLabel}</span>}
           {project.room && <span className="project-room">{project.room}</span>}
         </div>
         <div className="topbar-actions">
@@ -599,7 +599,12 @@ export function App() {
       </main>
       <footer className="app-footer">
         <span>Boardform</span>
-        <span>{design.provisional[0] ?? 'Workshop drawings and cut dimensions'}</span>
+        <span>
+          Free, no sign-up.{' '}
+          <a href="https://github.com/raduvlad92/cabinetscutlist/issues" target="_blank" rel="noreferrer">
+            Report a problem or suggest a feature
+          </a>
+        </span>
         <span>Everything stays in this browser</span>
       </footer>
       {enabled && printing && <PrintPlan design={design} name={project.name || 'Untitled project'} room={project.room} status={status} />}

@@ -235,8 +235,14 @@ export function RepairPanel({ result, option, kind, index, setIndex, canApply, a
           <CircleAlert size={17} />
         </span>
         <div>
-          <h3>{kind === 'alternative' ? 'Closest option' : kind === 'conditional' ? 'Conditional options' : 'Adjust the request'}</h3>
-          <p>{kind === 'conditional' ? 'The current locks exclude a buildable option.' : 'Closest within the supported construction methods.'}</p>
+          <h3>{kind === 'conditional' ? 'Conditional options' : "This can't be built as entered"}</h3>
+          <p>
+            {kind === 'alternative'
+              ? 'The drawing and lists show the closest design that can be built. Use it, or change the sizes listed below.'
+              : kind === 'conditional'
+                ? 'The current locks exclude a buildable option. Unlock one to use it.'
+                : 'Change the numbers listed below to get a cut list.'}
+          </p>
         </div>
       </div>
       <ul className="issues">
