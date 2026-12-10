@@ -308,7 +308,7 @@ export function Openings({ design }: { design: Design }) {
   return (
     <details className="panel bay-summary">
       <summary>
-        Clear openings <ChevronDown size={15} />
+        Space inside each bay <ChevronDown size={15} />
       </summary>
       <div>
         {design.bays.map(b => (

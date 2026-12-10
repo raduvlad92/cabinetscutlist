@@ -388,6 +388,10 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .notice {display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border-radius:8px;font-size:13px}
 .notice.alert {background:var(--warn-tint);color:#6b2a10;border:1px solid #e9c9b6}
 .notice p {margin-top:3px}
+.notice.whole {background:var(--inset);border:1px solid var(--line);color:var(--ink)}
+.notice.whole svg {flex:none;margin-top:1px;color:var(--action)}
+.notice.whole .button {margin-top:9px}
+.hint.codes {padding:0 6px}
 .suggestion {display:flex;align-items:flex-start;gap:12px;padding:14px}
 .suggestion-icon {width:36px;height:36px;display:grid;place-items:center;background:var(--tint);color:var(--action);border-radius:8px;flex:none}
 .suggestion h3,.conversion h3,.repair h3,.columns-heading h3 {font:600 16px/1.25 var(--display)}
