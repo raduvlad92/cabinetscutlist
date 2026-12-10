@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  BookOpen,
   Check,
   Clock,
   Coins,
@@ -34,7 +35,8 @@ const SECTIONS = [
   ['strength', 'Strength'],
   ['cost', 'Cost'],
   ['cutting', 'Cutting'],
-  ['labels', 'Labels']
+  ['labels', 'Labels'],
+  ['words', 'Words']
 ] as const
 const jump = (id: string) =>
   document
@@ -167,12 +169,14 @@ type Props = {
   build: () => void
   /** What the furniture has room for, when the project says what it holds. */
   holds: string
+  /** What kind of furniture it is, in two words. */
+  kind: string
   print: (kind: 'labels' | 'cutting') => void
   share: () => Promise<'copied' | 'address'>
 }
 
 /** The build pack: a full-screen sheet over the editor, read from the design as it stands. */
-export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home, build, holds, print, share }: Props) {
+export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home, build, holds, kind, print, share }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [copied, setCopied] = useState(false)
   const [linked, setLinked] = useState('')
@@ -239,7 +243,7 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home,
         <header className="pack-hero">
           <div className="pack-hero-top">
             <div>
-              <p className="pack-eyebrow">{d.label} · build pack</p>
+              <p className="pack-eyebrow">{kind} · build pack</p>
               <h2 id="pack-title">{title}</h2>
               <p className="pack-lede">
                 {effort.span} for a first-timer
@@ -500,6 +504,17 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home,
           }
         >
           <Labels design={d} plan={plan} name={title} />
+        </Box>
+
+        <Box id="words" icon={BookOpen} title="Workshop words" note="The terms this plan uses, in plain English.">
+          <dl className="pack-words">
+            {pack.words.map(word => (
+              <div key={word.term}>
+                <dt>{word.term}</dt>
+                <dd>{word.meaning}</dd>
+              </div>
+            ))}
+          </dl>
         </Box>
       </div>
     </dialog>

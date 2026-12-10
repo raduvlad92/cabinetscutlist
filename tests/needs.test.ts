@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildPack, shelfChecks } from '../src/buildpack'
+import { buildPack, glossary, shelfChecks } from '../src/buildpack'
+import { examples } from '../src/examples'
 import type { Style } from '../src/model'
-import { capacity, capacityText, needFor, needs, planFor } from '../src/needs'
+import { capacity, capacityText, kindFor, needFor, needs, planFor } from '../src/needs'
 import { buildCards, fingerprint } from '../src/pack/BuildMode'
 import { readProject, readShare, shareHash } from '../src/project'
 import { solve } from '../src/solver'
@@ -101,7 +102,7 @@ test('every plan page is complete, links home and opens the planner on its need'
     const html = renderPage(page)
     assert.ok(html.includes('<link rel="canonical" href="' + SITE + '/' + page.slug + '/">'), page.slug)
     assert.ok(html.includes('<h1>' + page.heading + '</h1>'), page.slug)
-    assert.ok(html.includes('<a class="brand" href="../" aria-label="Boardform home"'), page.slug)
+    assert.ok(html.includes('<a class="brand" href="../#home" aria-label="Boardform home"'), page.slug)
     assert.ok(html.includes('href="../#for=' + page.need.id + '"'), page.slug)
     assert.equal(html.match(/href="\.\.\/#for=\w+&amp;w=\d+&amp;h=\d+"/g)?.length, 3, page.slug)
     assert.equal(html.match(/<title>/g)?.length, 1)
@@ -117,4 +118,28 @@ test('every plan page is complete, links home and opens the planner on its need'
   assert.equal(sitemap().match(/<loc>/g)?.length, 6)
   assert.ok(sitemap().includes('<loc>' + SITE + '/record-shelf-plans/</loc>'))
   assert.ok(robots().includes('Sitemap: ' + SITE + '/sitemap.xml'))
+})
+
+test('the workshop words are the ones this design uses, and a record shelf is not called a bookcase', () => {
+  const { design } = planFor(need('records'), { width: 1000, height: 1100, doors: 'none' })
+  const terms = (pack: ReturnType<typeof buildPack>) => pack.words.map(w => w.term)
+  const self = terms(buildPack(design, 'self'))
+  for (const term of ['Bay', 'Level', 'Divider', 'Applied back', 'Rip', 'Crosscut', 'Kerf', 'Confirmat', 'Shelf pin', 'Restraint angle', 'Sag'])
+    assert.ok(self.includes(term), term)
+  for (const term of ['Leaf', 'Hinge cup', 'Run']) assert.ok(!self.includes(term), term)
+  // With the store cutting there is no sawing to explain.
+  const store = terms(buildPack(design, 'store'))
+  assert.ok(!store.includes('Rip') && !store.includes('Kerf') && store.includes('Confirmat'))
+  const built = (id: string) => solve(examples.find(e => e.id === id)!.project.intent).requested
+  const cabinet = built('cabinet')
+  assert.ok(terms(buildPack(cabinet, 'self')).includes('Leaf') && terms(buildPack(cabinet, 'self')).includes('Hinge cup'))
+  assert.ok(terms(buildPack(built('sliding'), 'self')).includes('Run'))
+  const wall = built('wall')
+  assert.ok(!terms(buildPack(wall, 'self')).includes('Bay') && !terms(buildPack(wall, 'self')).includes('Confirmat'))
+  assert.ok(glossary(wall, 'self', buildPack(wall, 'self').plan).every(w => w.meaning.endsWith('.')))
+  assert.equal(design.label, 'Open bookcase')
+  assert.equal(kindFor(design.label, need('records')), 'Open shelving')
+  assert.equal(kindFor(design.label, need('books')), 'Open bookcase')
+  assert.equal(kindFor(design.label), 'Open bookcase')
+  assert.equal(kindFor('Cabinet', need('records')), 'Cabinet')
 })

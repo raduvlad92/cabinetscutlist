@@ -29,7 +29,7 @@ import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
 import type { Example } from '../examples'
 import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Purpose, type Shelf, type Style } from '../model'
-import { capacityText, LIMITS, needFor, needs } from '../needs'
+import { capacityText, kindFor, LIMITS, needFor, needs } from '../needs'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
 import { BuildMode } from '../pack/BuildMode'
 import { BuildPack, PackCard } from '../pack/BuildPack'
@@ -48,6 +48,8 @@ const ControlsPane = memo(Controls)
 const OutputsPane = memo(Outputs)
 
 /** A callback with a stable identity that always runs the latest version, so memoised children stay still. */
+const BUILD_OPEN = 'boardform-build-open'
+
 function useEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
   const latest = useRef(handler)
   latest.current = handler
@@ -79,7 +81,23 @@ export function App() {
   const [printing, setPrinting] = useState<false | 'plan' | 'labels' | 'cutting'>(false)
   const [welcome, setWelcome] = useState(firstVisit)
   const [packOpen, setPackOpen] = useState(false)
-  const [buildOpen, setBuildOpen] = useState(false)
+  // Build mode comes back after a reload in the same tab: a phone on the bench reloads pages it had put to sleep.
+  const [buildOpen, setBuildOpenState] = useState(() => {
+    try {
+      return sessionStorage.getItem(BUILD_OPEN) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setBuildOpen = useEvent((open: boolean) => {
+    setBuildOpenState(open)
+    try {
+      if (open) sessionStorage.setItem(BUILD_OPEN, '1')
+      else sessionStorage.removeItem(BUILD_OPEN)
+    } catch {
+      /* private mode: build mode simply does not come back after a reload */
+    }
+  })
   const [startNeed, setStartNeed] = useState<Purpose>()
   const [startSize, setStartSize] = useState<{ width: number; height: number }>()
   const [prefs, setPrefs] = usePackPrefs()
@@ -251,7 +269,9 @@ export function App() {
         plural(plan.design.levels / Math.max(1, bays), 'level') +
         (bays > 1 ? ' in each of ' + bays + ' bays' : '') +
         (plan.holds ? ', room for ' + plan.holds : '') +
-        '. Change any size and the shelves refit.' +
+        '. ' +
+        (plan.note ? plan.note + ' ' : '') +
+        'Change any size and the shelves refit.' +
         (edited ? ' Undo brings back your previous project.' : '')
     )
     closeWelcome()
@@ -418,6 +438,12 @@ export function App() {
         home()
         return
       }
+      // `#home` is where the logo on the plan pages and the not-found page leads: the start screen.
+      if (hash === '#home') {
+        history.replaceState(null, '', location.pathname + location.search)
+        home()
+        return
+      }
       if (!hash.startsWith('#p=')) return
       history.replaceState(null, '', location.pathname + location.search)
       try {
@@ -435,13 +461,13 @@ export function App() {
     void read()
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
-  }, [openShared, home])
+  }, [openShared, home, setBuildOpen])
   // An undo behind the open pack can leave a design that cannot be built: the pack closes with it.
   useEffect(() => {
     if (pack) return
     setPackOpen(false)
     setBuildOpen(false)
-  }, [pack])
+  }, [pack, setBuildOpen])
   useEffect(() => {
     const media = window.matchMedia('print')
     const before = () => flushSync(() => setPrinting(kind => kind || 'plan'))
@@ -459,7 +485,7 @@ export function App() {
 
   const counts = summary(design, holds)
   const caseDrawing = design.intent.form === 'case'
-  const kindLabel = result.requested.intent.form === intent.form ? result.requested.label : wall ? 'Wall shelves' : 'Open bookcase'
+  const kindLabel = kindFor(result.requested.intent.form === intent.form ? result.requested.label : wall ? 'Wall shelves' : 'Open bookcase', need)
   const notice = message || problem
   return (
     <div className="app">
@@ -645,7 +671,7 @@ export function App() {
               </span>
             </div>
             <div className="drawing-caption">
-              <span>{chosenPart ? chosenPart.id + ' · ' + chosenPart.label : design.label}</span>
+              <span>{chosenPart ? chosenPart.id + ' · ' + chosenPart.label : kindFor(design.label, need)}</span>
               <span>
                 {chosenPart
                   ? unitValue(chosenPart.a) + ' × ' + unitValue(chosenPart.b) + ' × ' + unitValue(chosenPart.t) + ' ' + unit
@@ -775,6 +801,7 @@ export function App() {
           home={home}
           build={openBuild}
           holds={holds}
+          kind={kindFor(design.label, need)}
           print={printAs}
           share={copyLink}
         />
@@ -813,10 +840,16 @@ function summary(d: Design, holds: string) {
       { icon: Ruler, value: fmt(d.intent.material.thickness) + ' mm', label: 'Board thickness' }
     ]
   }
+  const even = d.bays.length > 1 && d.bays.every(bay => bay.openings.length === d.bays[0].openings.length)
   return [
     ...(holds ? [{ icon: Package, value: holds.replace(/^about /, '≈ '), label: 'Room for' }] : []),
-    { icon: Layers, value: plural(d.levels, 'level'), label: 'Storage levels' },
-    { icon: Grid2X2, value: plural(d.bays.length, 'bay'), label: plural(d.parts.length, 'board') },
-    { icon: Box, value: plural(d.doors.length, 'leaf', 'leaves'), label: 'Door fronts' }
+    // Bays with the same levels are counted once: "4 levels" in each of 3 bays reads better than "12 levels".
+    even
+      ? { icon: Layers, value: plural(d.levels / d.bays.length, 'level'), label: 'In each of ' + d.bays.length + ' bays' }
+      : { icon: Layers, value: plural(d.levels, 'level'), label: 'Storage levels' },
+    { icon: Grid2X2, value: plural(d.bays.length, 'bay'), label: plural(d.parts.length, 'board') + ' to cut' },
+    d.doors.length
+      ? { icon: Box, value: plural(d.doors.length, 'door'), label: d.intent.doors === 'sliding' ? 'Sliding fronts' : 'Hinged fronts' }
+      : { icon: Box, value: 'Open', label: 'No doors' }
   ]
 }

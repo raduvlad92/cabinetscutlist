@@ -26,11 +26,14 @@ The start screen asks one question: **What will it hold?** Pick books, vinyl rec
 - **Levels fit the thing.** Each level is as tall as the item plus room for a hand (270 mm clear for books, 335 mm for LPs), and the case is as deep as the item plus the back and any doors.
 - **Bays follow the weight.** Records weigh about 60 kg a metre, so no record shelf spans more than 650 mm; shoes weigh 10 kg a metre and may span 850 mm. The width is split into the fewest equal bays that keep every shelf under its span.
 - **It counts what fits.** "3 levels in each of 2 bays, room for about 630 records" is shown before the plan is created, stays in the summary under the drawing ("Room for") and follows every later change of size.
-- **Boards come out in whole millimetres.** A width that would divide into bays of 440.667 mm is made a millimetre or two narrower instead, and the start screen says so.
+- **Boards come out in whole millimetres.** A width that would divide into bays of 440.667 mm is made a millimetre or two narrower instead, and the start screen says so ("2 mm narrower than your space, so every board measures a whole millimetre").
+- **It says when the plan will not fit.** An item taller than the room gives the smallest case that can be built, with a warning that it is larger than the space given. A size outside 300 to 2400 mm shows no plan at all.
 
 The plan opens as an ordinary project, so everything below still applies. The needs, their sizes and weights are in `src/needs.ts`. A link such as `/#for=records` opens the start screen on that need, and `/#for=records&w=1400&h=1500` on that size too.
 
-The logo in the top bar is the way home from anywhere: it closes the build pack or build mode and opens the start screen over the project, which is left as it is.
+The logo in the top bar is the way home from anywhere: it closes the build pack or build mode and opens the start screen over the project, which is left as it is. The logo on the plan pages and on the not-found page leads to the same start screen (`/#home`).
+
+A case made for records, shoes, files or jars is labelled Open shelving, not Open bookcase. The summary under the drawing counts levels per bay when the bays match ("3 levels, in each of 3 bays").
 
 ## Edit and take to the workshop
 
@@ -61,6 +64,7 @@ The cut list answers "what do I cut?". The build pack answers what a first-timer
 - **Shelf strength.** For each shelf, the evenly spread load it carries with sag kept to 1 mm in 300 mm after years of use, set against a full row of what the project is for (records at 60 kg per metre, files at 35, jars at 40, shoes at 10; books at 30 kg per metre when the project does not say). A shelf that would sag under books gets the longest span that would not. Wall shelves are also checked for overhang beyond the brackets and against the bracket rating.
 - **Cost.** Type the price of one sheet, pack or piece once; prices and the currency symbol are kept in this browser and reused in every project.
 - **Labels.** One printable label per board with its ID, name, finished size, the sheet and strip it comes from, and a small drawing with that board picked out. **Print labels** and **Print cutting sheet** make A4 pages.
+- **Workshop words.** The terms this plan uses (rip, crosscut, kerf, confirmat, shelf pin, leaf, sag and the board names), each in one plain sentence. Only the words that apply to the design are listed.
 - **Share link.** **Copy share link** (also under Export) puts the whole project in a link; nothing is uploaded. Opening one replaces the open project as a single undo step and saves it in that browser.
 
 The times, the stiffness of each board material and the book load are planning values, written out in `src/buildpack.ts` (`pace`, `stockFor`, `BOOKS`, `SAG`). They are estimates to plan with, not measurements of a real build.
@@ -71,7 +75,7 @@ The times, the stiffness of each board material and the book load are planning v
 
 - **One job per screen, in the order the work is done.** Before you start (tools on the bench, things bought), one screen per sheet with its numbered cuts (or one to collect and check the boards when the store cuts them), any angled edges, then each build step with its drawing, the boards and the fittings it uses, and a last screen when it is built.
 - **Big buttons.** "Done, next" ticks the job and moves on; the list of all steps jumps anywhere.
-- **Your place is kept.** Ticks are saved in the browser against the boards of this design, so closing the page or locking the phone loses nothing, and a changed design starts a new list.
+- **Your place is kept.** Ticks are saved in the browser against the boards of this design, so closing the page or locking the phone loses nothing, and a changed design starts a new list. A reload in the same tab comes straight back into build mode.
 - **Keep screen on** holds the screen awake while you work, where the browser allows it.
 - **Continue on your phone.** On a wide screen the first step shows a QR code. Scanning it opens the same plan on the phone, straight in build mode. The plan travels inside the code (a share link ending in `&build`); nothing is uploaded.
 
@@ -117,6 +121,7 @@ npm run test:browser # the editor in Chrome, desktop and phone
 - `npm run lint` and `npm run format` use Biome (`biome.json`). `npm run typecheck` covers `src` and `tests`.
 - The browser suite uses installed Google Chrome. It exercises the editor at 1440 × 900 and a 390 × 844 phone viewport, checks real CSV and JSON downloads, and writes screenshots and an A4 PDF to `test-results/`. Solver fixtures use their specified gaps, loads, span caps and setbacks independently of the production catalogue.
 - `tests/journey.spec.ts` is the first-time builder's way through: a plan from what it will hold, build mode with its place kept across a reload, the phone link, the logo leading home from the editor, the build pack, build mode, the plan pages and the not-found page, and a smoke test that presses every button on the start screen. The plan-page test needs the built site, so it runs with `CI=1` or against `BOARDFORM_TEST_URL`.
+- **The walk** (`tests/WALK.md`) is a test for a cheap AI model or a person: act as a first-time visitor on the live site, write the steps in plain words (`click Vinyl records`, `see Room for`, `shot plan`), and `node scripts/walk.mjs steps.txt out/ [--phone]` runs them in headless Chrome and prints what happened after each one. It finds what nobody thought to script: a tag that calls a record shelf a bookcase, a plan larger than the room with no warning, a logo that does not lead home.
 - `.github/workflows/ci.yml` runs all of the above on pushes to `main` and on pull requests.
 
 ## Code layout
@@ -124,7 +129,7 @@ npm run test:browser # the editor in Chrome, desktop and phone
 - `src/solver/` — the pure solver. `evaluate.ts` builds one design in phases (`wall.ts`, `carcass.ts`, `hinged.ts`, `sliding.ts`, `shelves.ts`, `stock.ts`) over a shared build context (`context.ts`); `repair.ts` searches repairs for the closest buildable options, bounded by the number of designs built; `bays.ts` and `columns.ts` choose and offer bay counts.
 - `src/model.ts`, `ceiling.ts`, `catalogue.ts`, `workshop.ts`, `project.ts` — types and defaults, ceiling geometry, hardware profiles, sheet layout / purchases / build steps, and saving, loading, share links and CSV.
 - `src/buildpack.ts` — the pure build-pack engine, read from a solved design: cut sequence and offcuts, cutting order, tools, time, level, weights and shelf strength. `src/pack/` holds its page (`BuildPack.tsx`), build mode (`BuildMode.tsx`), the phone code (`PhoneLink.tsx`), the numbered sheets, labels and printouts (`sheets.tsx`) and the prices, tools and cutting choice kept in the browser (`prefs.ts`).
-- `src/needs.ts` — what a case is for: the item sizes, weights and spans behind the start screen, the plan made for a need, and the count of what fits. `src/site/pages.ts` renders the plan pages from the same data; `scripts/pages.ts` writes them into the build.
+- `src/needs.ts` — what a case is for: the item sizes, weights and spans behind the start screen, the plan made for a need, and the count of what fits. `src/site/pages.ts` renders the plan pages from the same data; `scripts/pages.ts` writes them into the build, and `scripts/walk.mjs` is the browser driver for the walk.
 - `src/app/` — the app shell: `App.tsx`, the start screen (`Welcome.tsx`), the logo that leads home (`Brand.tsx`), the undo history and autosave hook (`useProject.ts`), pure edit helpers (`edit.ts`), the cards under the drawing (`panels.tsx`) and an error boundary that keeps a fault in one panel from blanking the app.
 - `src/view3d/` — the three.js view: geometry with real-size texture coordinates, procedural plywood materials, the scene builder and the viewport component.
 - `src/Drawing.tsx`, `PlanView.tsx`, `IsoView.tsx`, `iso.ts`, `shapes.ts` — the drawn views. `Controls.tsx` and `Outputs.tsx` are the two side columns.
