@@ -77,7 +77,7 @@ The times, the stiffness of each board material and the book load are planning v
 - **Big buttons.** "Done, next" ticks the job and moves on; the list of all steps jumps anywhere.
 - **Your place is kept.** Ticks are saved in the browser against the boards of this design, so closing the page or locking the phone loses nothing, and a changed design starts a new list. A reload in the same tab comes straight back into build mode.
 - **Keep screen on** holds the screen awake while you work, where the browser allows it.
-- **Continue on your phone.** On a wide screen the first step shows a QR code. Scanning it opens the same plan on the phone, straight in build mode. The plan travels inside the code (a share link ending in `&build`); nothing is uploaded.
+- **Continue on your phone.** On a wide screen the first step shows a QR code. Scanning it opens the same plan on the phone, straight in build mode. The plan travels inside the code (a share link ending in `&build`); nothing is uploaded. The code carries a short form of the link (`#p=c…`: only what differs from a fixed starting project), which keeps it to about 65 squares a side so a phone reads it from further away.
 
 ## Plan pages
 

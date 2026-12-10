@@ -19,7 +19,8 @@ export function PhoneLink({ link }: { link: () => Promise<string> }) {
   const code = useMemo(() => {
     if (!url) return null
     try {
-      const { data, size } = encode(url, { ecc: 'L', border: 2 })
+      // The full four-module white margin the standard asks for: cameras find the code faster with it.
+      const { data, size } = encode(url, { ecc: 'L', border: 4 })
       let path = ''
       data.forEach((row, y) =>
         row.forEach((dark, x) => {

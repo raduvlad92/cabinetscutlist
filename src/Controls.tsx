@@ -160,11 +160,12 @@ type Props = {
   setBay: (bay: number) => void
   resolvedBays: number
 }
+const count = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const modes = (
   <>
-    <option value="manual">Manual positions</option>
-    <option value="target">Target count</option>
-    <option value="auto">Auto fit items</option>
+    <option value="manual">I place each shelf</option>
+    <option value="target">A set number of levels</option>
+    <option value="auto">Fit to what it holds</option>
   </>
 )
 export function Controls({
@@ -254,7 +255,7 @@ export function Controls({
         </span>
         <div>
           <h2>Configure</h2>
-          <p>{wall ? 'Wall shelf dimensions' : 'Cabinet dimensions and parts'}</p>
+          <p>{wall ? 'Shelf sizes and heights' : 'Sizes, shelves and doors'}</p>
         </div>
         <button type="button" className="text-button examples-button" onClick={openExamples}>
           <LayoutTemplate size={14} /> Examples
@@ -344,7 +345,7 @@ export function Controls({
               </FieldGrid>
               {field('Overall depth', 'depth')}
               <p className="hint">
-                Finished size with inset fronts closed.
+                The outside size of the finished piece, doors closed.
                 {i.ceiling.slope === 'back' ? ' Under the sloped ceiling the height is the most the case may reach.' : ''}
               </p>
             </section>
@@ -352,7 +353,7 @@ export function Controls({
             <section className="controls-group case-size">
               <div className="section-title">
                 <h3>Structure</h3>
-                <span className="counter">{Math.max(0, bayCount - 1)} dividers</span>
+                <span className="counter">{count(Math.max(0, bayCount - 1), 'divider')}</span>
               </div>
               <FieldGrid>
                 <NumberField
@@ -384,12 +385,16 @@ export function Controls({
                 </div>
               </FieldGrid>
               <Toggle
-                label="Auto bay count"
+                label="Work out the bays for me"
                 checked={i.bayMode === 'auto'}
                 onChange={() =>
                   update(i.bayMode === 'auto' ? { bayMode: 'set', bays: bayCount } : { bayMode: 'auto', locks: i.locks.filter(l => l !== 'bays') })
                 }
-                detail={i.bayMode === 'auto' ? 'Fewest bays within shelf span and door limits' : 'Dividers as entered'}
+                detail={
+                  i.bayMode === 'auto'
+                    ? 'A bay is one column of the case. As few dividers as the shelves and doors allow.'
+                    : 'A bay is one column of the case. You set how many.'
+                }
               />
               <Toggle
                 label="Back panel"
@@ -401,7 +406,7 @@ export function Controls({
             <section className="controls-group case-shelf-controls">
               <div className="section-title">
                 <h3>Shelves</h3>
-                <span className="counter">{design.levels} levels</span>
+                <span className="counter">{count(design.levels, 'level')}</span>
               </div>
               <Select label="Shelf layout" value={i.mode} onChange={mode => update({ mode: mode as Mode })}>
                 {modes}
@@ -415,9 +420,9 @@ export function Controls({
               )}
               <details className="disclosure bay-controls">
                 <summary>
-                  Set up a bay <ChevronDown size={15} />
+                  Give one bay different shelves <ChevronDown size={15} />
                 </summary>
-                <Select label="Active bay" value={Math.min(bay, bayCount - 1)} onChange={v => setBay(Number(v))}>
+                <Select label="Bay to change" value={Math.min(bay, bayCount - 1)} onChange={v => setBay(Number(v))}>
                   {Array.from({ length: bayCount }, (_, n) => (
                     <option key={n} value={n}>
                       Bay {n + 1}
@@ -425,11 +430,11 @@ export function Controls({
                   ))}
                 </Select>
                 <Select
-                  label="Bay layout"
+                  label="Shelves in this bay"
                   value={config.mode ?? 'global'}
                   onChange={v => bayRule({ mode: v === 'global' ? undefined : (v as Mode), levels: v === 'target' ? (config.levels ?? 1) : undefined })}
                 >
-                  <option value="global">Follow project</option>
+                  <option value="global">Same as the other bays</option>
                   {modes}
                 </Select>
                 {config.mode === 'target' && (
@@ -459,7 +464,7 @@ export function Controls({
               {i.mode === 'manual' && (
                 <div className="case-shelves">
                   {i.shelves.length > 0 && (
-                    <Select label="Editable shelf" value={selected?.id ?? i.shelves[0].id} onChange={select}>
+                    <Select label="Shelf to change" value={selected?.id ?? i.shelves[0].id} onChange={select}>
                       {i.shelves.map(s => (
                         <option value={s.id} key={s.id}>
                           {s.id} · {fmt(s.y)} mm
@@ -469,9 +474,9 @@ export function Controls({
                   )}
                   {selected && (
                     <>
-                      {bayCount > 1 && <Toggle label="Edit elevation across bays" checked={all} onChange={() => setAll(!all)} />}
+                      {bayCount > 1 && <Toggle label="Move it in every bay" checked={all} onChange={() => setAll(!all)} />}
                       <NumberField
-                        label="Shelf elevation"
+                        label="Shelf height from the floor"
                         value={bayCount > 1 && !all ? positions : selected.y}
                         onChange={setElevation}
                         unit={unit}
@@ -480,10 +485,14 @@ export function Controls({
                       {spacingField}
                       {!selected.reuse && (
                         <>
-                          <Toggle label="Fixed shelf joints" checked={!!selected.fixed} onChange={() => updateShelf(selected.id, { fixed: !selected.fixed })} />
+                          <Toggle
+                            label="Fix this shelf in place"
+                            checked={!!selected.fixed}
+                            onChange={() => updateShelf(selected.id, { fixed: !selected.fixed })}
+                          />
                           <details className="disclosure">
                             <summary>
-                              Shelf depth override <ChevronDown size={14} />
+                              Make this shelf shallower <ChevronDown size={14} />
                             </summary>
                             <NumberField
                               label="Cut depth"
@@ -557,7 +566,7 @@ export function Controls({
               </div>
               {i.doors !== 'none' && (
                 <Select
-                  label="Cover"
+                  label="Doors cover"
                   value={i.scope !== 'all' && i.scope >= bayCount ? 'all' : i.scope}
                   onChange={v => update({ scope: v === 'all' ? 'all' : Number(v) })}
                 >
@@ -571,18 +580,18 @@ export function Controls({
               )}
               {i.doors === 'hinged' && (
                 <>
-                  <Select label="Leaves per opening" value={i.leaves} onChange={v => update({ leaves: v === 'auto' ? 'auto' : (Number(v) as 1 | 2) })}>
+                  <Select label="Doors per opening" value={i.leaves} onChange={v => update({ leaves: v === 'auto' ? 'auto' : (Number(v) as 1 | 2) })}>
                     <option value="auto">Auto</option>
-                    <option value="1">One leaf</option>
-                    <option value="2">Two leaves</option>
+                    <option value="1">One door</option>
+                    <option value="2">A pair of doors</option>
                   </Select>
-                  <Select label="Single-leaf handing" value={i.handing} onChange={v => update({ handing: v as Intent['handing'] })}>
-                    <option value="auto">Mirrored (auto)</option>
-                    <option value="left">All left-hinged</option>
-                    <option value="right">All right-hinged</option>
+                  <Select label="Single doors hinge" value={i.handing} onChange={v => update({ handing: v as Intent['handing'] })}>
+                    <option value="auto">On the outer side (mirrored)</option>
+                    <option value="left">All on the left</option>
+                    <option value="right">All on the right</option>
                   </Select>
                   {i.handing === 'auto' && (
-                    <p className="hint">Single leaves hinge on the outer side of their half of the case, so neighbouring doors open apart.</p>
+                    <p className="hint">Single doors hinge on the outer side of their half of the case, so neighbouring doors open apart.</p>
                   )}
                 </>
               )}
@@ -923,12 +932,13 @@ function BuildSettings({
     width: 'Width',
     height: i.form === 'wall' ? 'Mounting height' : 'Height',
     depth: 'Depth',
-    bays: 'Bay count',
-    levels: 'Shelf count',
+    bays: 'Number of bays',
+    levels: 'Number of shelves',
     doors: 'Door style'
   }
   return (
     <div className="build-settings">
+      <p className="hint">The plan already works as it stands. Open a part below only to match your own board, saw, fittings or room.</p>
       <label className="text-field">
         Room{' '}
         <input
@@ -978,8 +988,8 @@ function BuildSettings({
           {m('Sheet width', 'stockWidth')}
         </FieldGrid>
         <FieldGrid>
-          {m('Saw kerf', 'kerf')}
-          {m('Edge trim', 'trim')}
+          {m('Saw blade width', 'kerf')}
+          {m('Trim off sheet edges', 'trim')}
         </FieldGrid>
         <FieldGrid>
           {m('Edging thickness', 'edge')}
@@ -993,45 +1003,49 @@ function BuildSettings({
         </summary>
         <p className="hint">{recipe.description}</p>
         <FieldGrid>
-          {r('Shelf span cap', 'span')}
-          {r('Pin grid', 'grid')}
+          {r('Longest unsupported shelf', 'span')}
+          {r('Shelf pin spacing', 'grid')}
         </FieldGrid>
         <FieldGrid>
-          {r('Adjustable side gap', 'fit')}
-          {r('Shop increment', 'increment')}
+          {r('Gap beside loose shelves', 'fit')}
+          {r('Round sizes to', 'increment')}
         </FieldGrid>
         <FieldGrid>
           {r('Item height', 'itemHeight')}
-          {r('Hand clearance', 'hand')}
+          {r('Hand room above', 'hand')}
         </FieldGrid>
         <FieldGrid>
           {r('Item depth', 'itemDepth')}
-          {r('Clear access', 'access')}
+          {r('Clear opening needed', 'access')}
         </FieldGrid>
-        <Select label="Backless bracing" value={i.rules.brace} onChange={brace => update({ rules: { ...i.rules, brace: brace as Intent['rules']['brace'] } })}>
-          <option value="rail">Rear brace rails</option>
-          <option value="wall">Fixed to wall</option>
+        <Select
+          label="With no back, brace with"
+          value={i.rules.brace}
+          onChange={brace => update({ rules: { ...i.rules, brace: brace as Intent['rules']['brace'] } })}
+        >
+          <option value="rail">Rails across the back</option>
+          <option value="wall">Fixing to the wall</option>
         </Select>
       </details>
       <details className="disclosure">
         <summary>
-          Hardware profiles <ChevronDown size={14} />
+          Fittings and loads <ChevronDown size={14} />
         </summary>
         <FieldGrid>
-          {r('Planning wall span', 'wallSpan')}
-          {r('End overhang', 'overhang')}
+          {r('Most between brackets', 'wallSpan')}
+          {r('Shelf past the end bracket', 'overhang')}
         </FieldGrid>
         <FieldGrid>
-          {r('Shelf design load', 'load', 'kg')}
-          {r('Preferred hinge width', 'doorWidth')}
+          {r('Load on each shelf', 'load', 'kg')}
+          {r('Widest hinged door', 'doorWidth')}
         </FieldGrid>
         <Select
-          label="Wall substrate"
+          label="Wall you fix to"
           value={i.rules.substrate}
           onChange={substrate => update({ rules: { ...i.rules, substrate: substrate as Intent['rules']['substrate'] } })}
         >
-          <option value="unknown">Unknown · select anchors</option>
-          <option value="timber">Structural timber</option>
+          <option value="unknown">Not sure yet: choose fixings to suit</option>
+          <option value="timber">Solid timber or studs</option>
         </Select>
         <ul className="references">
           <li>
@@ -1072,7 +1086,7 @@ function BuildSettings({
       </details>
       <details className="disclosure">
         <summary>
-          Repair priorities & locks <ChevronDown size={14} />
+          What to keep when sizes clash <ChevronDown size={14} />
         </summary>
         <Select label="Prefer to keep" value={i.priority} onChange={v => update({ priority: v as Intent['priority'] })}>
           <option value="dimensions">Entered dimensions</option>
