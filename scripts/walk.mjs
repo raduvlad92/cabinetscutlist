@@ -11,7 +11,7 @@
 //   click Vinyl records          click the button, link or text with that name (inside an open dialog first)
 //   fill Width you have = 1400   type into the field with that label
 //   press Escape                 press a key
-//   see Room for                 report whether that text, button or link is on screen, and its size
+//   see Room for                 report whether that text, button or link is on screen and its size, and scroll to it
 //   list                         print the headings, buttons, links and fields on screen
 //   shot created                 save a screenshot as <output folder>/created.png
 //   back | reload | wait 500
@@ -130,7 +130,9 @@ for (const [index, step] of steps.entries()) {
       if (!box) throw new Error('"' + text + '" is NOT on screen')
       const view = page.viewportSize()
       const inView = box.y + box.height > 0 && box.y < view.height && box.x + box.width > 0 && box.x < view.width
-      line = 'on screen, ' + Math.round(box.width) + ' × ' + Math.round(box.height) + ' px' + (inView ? '' : ' (further down the page, needs scrolling)')
+      // Bring it into view, so a `shot` straight after shows what was checked.
+      await target.scrollIntoViewIfNeeded()
+      line = 'on screen, ' + Math.round(box.width) + ' × ' + Math.round(box.height) + ' px' + (inView ? '' : ' (it was out of view: scrolled to it)')
     } else if (verb === 'list') {
       const scope = await layer()
       const tree = (await (scope === page ? page.locator('body') : scope).ariaSnapshot()).split('\n')
