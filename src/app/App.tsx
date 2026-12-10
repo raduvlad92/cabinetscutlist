@@ -455,7 +455,7 @@ export function App() {
           if (toBuild) setBuildOpen(true)
         }
       } catch {
-        setMessage('This link could not be opened. Ask for a new one, or for the project file (Export → Save project JSON).')
+        setMessage('This link could not be opened. Ask for a new one, or for the project file (Export → Save project file).')
       }
     }
     void read()
@@ -536,7 +536,7 @@ export function App() {
             {exportOpen && (
               <div className="export-menu">
                 <button type="button" onClick={() => download('project')}>
-                  <FileDown size={17} /> Save project JSON
+                  <FileDown size={17} /> Save project file
                 </button>
                 <button
                   type="button"
@@ -545,7 +545,7 @@ export function App() {
                     importInput.current?.click()
                   }}
                 >
-                  <Upload size={16} /> Import project JSON
+                  <Upload size={16} /> Open project file
                 </button>
                 <button type="button" onClick={() => void share()}>
                   <Link2 size={16} /> Copy share link
