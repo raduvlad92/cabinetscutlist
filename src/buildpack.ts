@@ -454,6 +454,54 @@ export function shelfChecks(d: Design, load: ShelfLoad = books): { stock: Stock;
   return { stock, load, checks }
 }
 
+// ───────────────────────────── Workshop words ─────────────────────────────
+
+export type Word = { term: string; meaning: string }
+
+/** The workshop words this design uses, in plain English, for someone who has never built furniture. */
+export function glossary(d: Design, cutting: Cutting, plan: CutPlan): Word[] {
+  const has = (test: (sku: string) => boolean) => d.hardware.some(h => test(h.sku))
+  const role = (name: Part['role']) => d.parts.some(p => p.role === name)
+  const sawing = cutting === 'self' && d.parts.some(p => !p.existing)
+  const framed = d.intent.form !== 'wall'
+  const words: (Word | false)[] = [
+    { term: 'Board names', meaning: 'F-L, S01 and the like name each board. The same name is on the drawings, the cut list and the labels.' },
+    framed && { term: 'Bay', meaning: 'One column of the case, between two upright boards.' },
+    framed && { term: 'Level', meaning: 'One storage space in a bay: the floor of the case or a shelf, with the room above it.' },
+    role('Divider') && { term: 'Divider', meaning: 'An upright board inside the case. It splits the case into bays and holds the shelves up.' },
+    role('Back') && { term: 'Applied back', meaning: 'A thin sheet screwed onto the back of the case. It is what keeps the case square.' },
+    role('Brace rail') && { term: 'Rear rail', meaning: 'A strip across the back of an open case. It stiffens the case in place of a full back.' },
+    d.doors.length > 0 && { term: 'Leaf', meaning: 'One door panel. A pair of doors is two leaves.' },
+    sawing && { term: 'Rip', meaning: 'A cut along the length of the sheet. It makes a long strip.' },
+    sawing && { term: 'Crosscut', meaning: 'A cut across a strip. It makes a board of the right length.' },
+    sawing && {
+      term: 'Kerf',
+      meaning: 'The wood the saw blade turns to dust, ' + fmt(d.intent.material.kerf) + ' mm wide here. The sizes in the cutting steps already allow for it.'
+    },
+    plan.offcuts.length > 0 && { term: 'Offcut', meaning: 'A leftover piece of sheet big enough to keep for another job.' },
+    { term: 'Ø', meaning: 'Diameter. A Ø5 × 40 screw is 5 mm thick and 40 mm long.' },
+    has(sku => sku === 'CASE-SCREW') && {
+      term: 'Confirmat',
+      meaning: 'A thick furniture screw that joins two boards at a right angle. It needs its own stepped drill bit, listed under Tools.'
+    },
+    has(sku => sku === 'PIN-5') && {
+      term: 'Shelf pin',
+      meaning: 'A small metal peg pushed into a 5 mm hole in the side of the case. Four of them carry one shelf.'
+    },
+    has(sku => sku === 'ANTI-TIP') && {
+      term: 'Restraint angle',
+      meaning: 'A small metal bracket that ties the top of the case to the wall, so it cannot tip over.'
+    },
+    has(sku => sku === profiles.hinge.sku) && {
+      term: 'Hinge cup',
+      meaning: 'The round part of a hidden hinge. It sits in a 35 mm hole drilled part-way into the back of the door.'
+    },
+    d.runs.length > 0 && { term: 'Run', meaning: 'One pair of sliding doors with its top and bottom tracks.' },
+    { term: 'Sag', meaning: 'The dip a loaded shelf takes in the middle over the years. The strength check keeps it too small to notice.' }
+  ]
+  return words.filter((word): word is Word => !!word)
+}
+
 // ───────────────────────────── The pack ─────────────────────────────
 
 export type Pack = ReturnType<typeof buildPack>
@@ -468,6 +516,7 @@ export function buildPack(d: Design, cutting: Cutting, load?: ShelfLoad) {
     tools: toolList(d, cutting, plan),
     effort: effort(d, cutting, plan),
     skill: skill(d, cutting, plan),
-    strength: shelfChecks(d, load)
+    strength: shelfChecks(d, load),
+    words: glossary(d, cutting, plan)
   }
 }

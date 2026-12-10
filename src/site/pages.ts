@@ -299,7 +299,7 @@ ${css(fonts)}
 </head>
 <body>
 <header class="top"><div>
-<a class="brand" href="../" aria-label="Boardform home" title="Boardform home">${LOGO}boardform</a>
+<a class="brand" href="../#home" aria-label="Boardform home" title="Boardform home">${LOGO}boardform</a>
 <a class="open" href="${open}">Open the planner</a>
 </div></header>
 <main>
@@ -351,7 +351,7 @@ ${css(fonts)}
 </section>
 </main>
 <footer><div>
-<nav aria-label="More plans">${links}<a href="../">Boardform home</a></nav>
+<nav aria-label="More plans">${links}<a href="../#home">Boardform home</a></nav>
 <p>Times, weights, loads and counts are planning values worked out from the board sizes. Check the drawing against your own space before you cut.</p>
 </div></footer>
 </body>

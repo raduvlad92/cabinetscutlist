@@ -114,6 +114,9 @@ export const needs: Need[] = [
 
 export const needFor = (id: string | undefined) => needs.find(n => n.id === id)
 
+/** The solver calls every open case a bookcase. One made for records or jars is shelving. */
+export const kindFor = (label: string, need?: Need) => (need && need.id !== 'books' && label === 'Open bookcase' ? 'Open shelving' : label)
+
 export type NeedRequest = { width: number; height: number; doors: Style; item?: { height: number; depth: number } }
 /** What the start screen accepts: a case a person can build and move, and an item that fits a sheet. */
 export const LIMITS = { width: [300, 2400], height: [300, 2400], itemHeight: [50, 1500], itemDepth: [50, 600] } as const

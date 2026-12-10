@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Disc3, Footprints, FolderOpen, Milk, Shapes, X } from 'lucide-react'
+import { ArrowRight, BookOpen, Disc3, Footprints, FolderOpen, Milk, Shapes, X, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import type { Unit } from '../Controls'
 import { examples, type Example } from '../examples'
@@ -85,10 +85,10 @@ const FRONTS: [Style, string][] = [
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
 /** The case seen from the front, drawn from its solved boards: it changes as the sizes are typed. */
-function FrontThumb({ design: d }: { design: Design }) {
+function FrontThumb({ design: d, stale }: { design: Design; stale: boolean }) {
   const line = Math.max(d.width, d.height) / 110
   return (
-    <svg className="front-thumb" viewBox={[-line, -line, d.width + line * 2, d.height + line * 2].join(' ')} aria-hidden="true">
+    <svg className={'front-thumb' + (stale ? ' stale' : '')} viewBox={[-line, -line, d.width + line * 2, d.height + line * 2].join(' ')} aria-hidden="true">
       {d.parts
         .filter(p => p.role !== 'Back' && p.role !== 'Door')
         .map(p => (
@@ -103,7 +103,13 @@ function FrontThumb({ design: d }: { design: Design }) {
   )
 }
 
-export type Plan = { project: Project; design: Design; need: Need; holds: string }
+export type Plan = {
+  project: Project
+  design: Design
+  need: Need
+  holds: string /** Why the plan is not the size that was asked for, when it is not. */
+  note: string
+}
 
 /** Sizes for one need: the room there is and the fronts wanted, with the plan that follows shown live. */
 function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; create: (plan: Plan) => void; size?: { width: number; height: number } }) {
@@ -137,7 +143,18 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
   const d = plan?.design
   const i = plan?.project.intent
   const holds = d ? capacityText(d, need) : ''
-  const changed = !!i && complete && (i.width !== size.width || i.height !== size.height)
+  // A plan that is not the size asked for says why, and says so loudly when it will not fit.
+  const fit = (() => {
+    if (!i || !complete) return null
+    const wider = i.width - size.width!
+    const taller = i.height - size.height!
+    const made = show(i.width) + ' × ' + show(i.height) + ' ' + unit
+    if (wider > 0 || taller > 0) return { warn: true, text: 'Larger than the space you gave: ' + made + ' is the smallest case that can be built for this.' }
+    if (taller === 0 && wider < 0 && wider >= -12)
+      return { warn: false, text: show(-wider) + ' ' + unit + ' narrower than your space, so every board measures a whole millimetre.' }
+    if (wider < 0 || taller < 0) return { warn: false, text: 'Sized to the closest case that can be built: ' + made + '.' }
+    return null
+  })()
   const range = ([low, high]: readonly [number, number]) => show(low) + ' to ' + show(high) + ' ' + unit
   const field = (label: string, value: string, set: (text: string) => void, ok: boolean, limits: readonly [number, number]) => (
     <label className={'sizer-field' + (ok ? '' : ' invalid')}>
@@ -151,7 +168,7 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
   )
   return (
     <div className="sizer" role="group" aria-label={need.title + ': sizes'}>
-      {d && <FrontThumb design={d} />}
+      {d && <FrontThumb design={d} stale={!complete} />}
       <div className="sizer-body">
         <p className="sizer-why">{need.why}</p>
         <div className="sizer-fields">
@@ -170,7 +187,8 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
             </div>
           </div>
         </div>
-        {d && i && (
+        {!complete && <p className="sizer-result waiting">Give sizes within the limits and the plan appears here.</p>}
+        {d && i && complete && (
           <p className="sizer-result" aria-live="polite">
             <strong>
               {plural(d.levels / Math.max(1, d.bays.length), 'level')}
@@ -179,15 +197,20 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
             </strong>
             <span>
               {show(i.width)} × {show(i.height)} × {show(i.depth)} {unit} · {plural(d.parts.length, 'board')} from {plural(d.sheets.length, 'sheet')}
-              {changed ? ' · sized to the closest case that can be built' : ''}
             </span>
+          </p>
+        )}
+        {fit && (
+          <p className={'sizer-note' + (fit.warn ? ' warn' : '')} role={fit.warn ? 'alert' : undefined}>
+            {fit.warn && <TriangleAlert size={15} />}
+            {fit.text}
           </p>
         )}
         <button
           type="button"
           className="button primary sizer-create"
           disabled={!complete || !plan}
-          onClick={() => plan && create({ project: plan.project, design: plan.design, need, holds })}
+          onClick={() => plan && create({ project: plan.project, design: plan.design, need, holds, note: fit?.text ?? '' })}
         >
           Create this plan <ArrowRight size={15} />
         </button>

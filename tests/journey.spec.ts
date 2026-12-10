@@ -31,13 +31,20 @@ test('say what it will hold: a record shelf sized to the room, with the records 
   await expect(result(page)).toHaveText('3 levels in each of 2 bays, room for about 630 records')
   await start(page).getByLabel('Width you have').fill('1400')
   await expect(result(page)).toHaveText('3 levels in each of 3 bays, room for about 880 records')
+  // Three equal bays in whole millimetres: the case is made 2 mm narrower than the room, and says so.
+  await expect(start(page).locator('.sizer-note')).toHaveText('2 mm narrower than your space, so every board measures a whole millimetre.')
   expect(await fitsWidth(page)).toBe(true)
   await create(page).click()
   await expect(start(page)).toHaveCount(0)
   await expect(page.getByLabel('Project name')).toHaveValue('Record shelf')
-  await expect(page.getByRole('status').filter({ hasText: '“Record shelf” is ready' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /“Record shelf” is ready: .* 2 mm narrower than your space/ })).toBeVisible()
   await expect(app(page).locator('.overview')).toContainText('≈ 880 records')
-  // Three equal bays in whole millimetres: the case is made 2 mm narrower than the room.
+  await expect(app(page).locator('.overview')).toContainText('3 levels')
+  await expect(app(page).locator('.overview')).toContainText('In each of 3 bays')
+  await expect(app(page).locator('.overview')).toContainText('No doors')
+  // A record shelf is not called a bookcase.
+  await expect(page.locator('.topbar')).toContainText('Open shelving')
+  await expect(page.locator('.topbar')).not.toContainText('bookcase')
   await expect(app(page).getByRole('complementary', { name: 'Project controls' }).getByRole('textbox', { name: 'Overall width' })).toHaveValue('1398')
   // The pack knows what the shelves are for.
   await app(page).getByRole('button', { name: 'Open build pack', exact: true }).click()
@@ -45,6 +52,12 @@ test('say what it will hold: a record shelf sized to the room, with the records 
   await expect(pack.getByRole('heading', { name: 'Record shelf', exact: true })).toBeVisible()
   await expect(pack.getByText(/Room for about 880 records/)).toBeVisible()
   await expect(pack.getByText(/a full row of records/i).first()).toBeVisible()
+  await expect(pack.locator('.pack-eyebrow')).toHaveText('Open shelving · build pack')
+  // The workshop's words are explained for someone who has never heard them.
+  await expect(pack.getByRole('heading', { name: 'Workshop words' })).toBeVisible()
+  await expect(pack.locator('.pack-words dt', { hasText: 'Confirmat' })).toBeVisible()
+  await expect(pack.locator('.pack-words dt', { hasText: 'Crosscut' })).toBeVisible()
+  await expect(pack.locator('.pack-words dt', { hasText: 'Leaf' })).toHaveCount(0)
   await pack.getByRole('button', { name: 'Back to the design' }).click()
   // The new plan is one step back from what was there before.
   await app(page).getByRole('button', { name: 'Undo', exact: true }).click()
@@ -79,9 +92,9 @@ test('build mode: one step at a time, the place is kept, and the logo leads home
   expect(await build.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   const wake = build.getByRole('button', { name: /Keep screen on|Screen stays on/ })
   if (await wake.count()) await wake.click()
-  // Closing the page keeps the ticks: the build opens again on the first step not yet done.
+  // A reload in the middle of the build (a phone waking its tab) comes back in build mode, with the
+  // ticks kept, on the first step not yet done.
   await page.reload()
-  await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
   await expect(build.locator('.build-count')).toHaveText('2 of 9 done')
   await expect(build.getByRole('heading', { name: 'Cut sheet 2 of 3: Birch plywood' })).toBeVisible()
   // Home from build mode.
@@ -89,6 +102,10 @@ test('build mode: one step at a time, the place is kept, and the logo leads home
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
   await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  // Leaving build mode is remembered too: the next reload opens the editor.
+  await page.reload()
+  await expect(app(page).getByRole('button', { name: 'Start building', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   // Home from the build pack.
   await app(page).getByRole('button', { name: 'Open build pack', exact: true }).click()
   await page.getByRole('dialog').getByRole('link', { name: 'Boardform home' }).click()
@@ -164,6 +181,11 @@ test('smoke: every button on the start screen answers, and the logo always leads
   await start(page).getByLabel('Tallest item').fill('400')
   await start(page).getByLabel('Deepest item').fill('350')
   await expect(result(page)).toContainText('level')
+  // An item taller than the room gives a plan that does not fit, and the start screen says so loudly.
+  await start(page).getByLabel('Height you have').fill('300')
+  await expect(start(page).getByRole('alert')).toContainText('Larger than the space you gave: 800 × 466 mm')
+  await start(page).getByLabel('Height you have').fill('1200')
+  await expect(start(page).getByRole('alert')).toHaveCount(0)
   for (const fronts of ['Hinged doors', 'Sliding doors', 'Open shelves']) {
     const choice = start(page).getByRole('button', { name: fronts, exact: true })
     await choice.click()
@@ -174,6 +196,9 @@ test('smoke: every button on the start screen answers, and the logo always leads
   await start(page).getByLabel('Width you have').fill('90')
   await expect(create(page)).toBeDisabled()
   await expect(start(page).getByText('300 to 2400 mm')).toBeVisible()
+  // The plan for the last good size is not left on show beside a size that cannot be built.
+  await expect(start(page).getByText('Give sizes within the limits and the plan appears here.')).toBeVisible()
+  await expect(result(page)).toHaveCount(0)
   await start(page).getByLabel('Width you have').fill('900')
   await expect(create(page)).toBeEnabled()
   expect(await fitsWidth(page)).toBe(true)
@@ -215,11 +240,20 @@ test('smoke: every button on the start screen answers, and the logo always leads
 })
 
 test('the page for a mistyped address shows the way home', async ({ page }) => {
+  // Someone who has been here before, so the start screen no longer opens by itself.
+  await page.goto('/')
+  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
   await page.goto('/404.html')
   await expect(page.getByRole('heading', { name: "This page doesn't exist" })).toBeVisible()
   await page.getByRole('link', { name: 'Boardform home' }).click()
-  await expect(app(page)).toBeVisible()
+  await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
   expect(new URL(page.url()).pathname).toBe('/')
+  expect(new URL(page.url()).hash).toBe('')
+  // The button under the message opens the planner as it was left.
+  await page.goto('/404.html')
+  await page.getByRole('link', { name: 'Open Boardform' }).click()
+  await expect(app(page)).toBeVisible()
+  await expect(start(page)).toHaveCount(0)
 })
 
 test('plan pages lead into the planner at the size picked, and home by the logo', async ({ page }) => {
@@ -239,10 +273,13 @@ test('plan pages lead into the planner at the size picked, and home by the logo'
   await page.goto('/bookcase-plans/')
   await page.getByRole('link', { name: 'Size it to my wall' }).first().click()
   await expect(start(page).getByRole('button', { name: /^Books/ })).toHaveAttribute('aria-pressed', 'true')
+  // The logo leads to the start screen, also for someone who closed it on an earlier visit.
+  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
   await page.goto('/pantry-shelf-plans/')
   await page.getByRole('banner').getByRole('link', { name: 'Boardform home' }).click()
-  await expect(app(page)).toBeVisible()
+  await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
   expect(new URL(page.url()).pathname).toBe('/')
+  expect(new URL(page.url()).hash).toBe('')
   const map = await page.request.get('/sitemap.xml')
   expect(map.ok()).toBe(true)
   expect((await map.text()).match(/<loc>/g)).toHaveLength(6)
