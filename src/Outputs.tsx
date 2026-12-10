@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Box, ClipboardList, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
+import { ArrowDownToLine, Box, ClipboardCheck, ClipboardList, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { Drawing } from './Drawing'
 import { fmt, type Design } from './model'
@@ -18,8 +18,10 @@ type Props = {
   setTab: (tab: OutputTab) => void
   unit: 'mm' | 'cm'
   print: () => void
+  /** Opens the build pack; absent while the design cannot be built. */
+  openPack?: () => void
 }
-export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print }: Props) {
+export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print, openPack }: Props) {
   const cutGroups = groupParts(d.parts)
   const newCuts = d.parts.filter(p => !p.existing).length
   const fittings = d.purchases.filter(p => !p.sku.startsWith('STOCK-') && p.sku !== 'WALL-UNKNOWN' && (p.packs > 0 || p.supplied > 0)).length
@@ -227,6 +229,12 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
           <Package size={15} />
           {tab === 'shopping' ? 'View cut list' : 'View shopping list'} <span aria-hidden>→</span>
         </button>
+        {openPack && (
+          <button className="text-button" onClick={openPack}>
+            <ClipboardCheck size={15} />
+            Build pack: time, tools, cutting order <span aria-hidden>→</span>
+          </button>
+        )}
       </section>
     </aside>
   )
