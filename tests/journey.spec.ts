@@ -229,7 +229,7 @@ test('smoke: every button on the start screen answers, and the logo always leads
   const exporter = app(page).getByRole('button', { name: 'Export', exact: true })
   await exporter.click()
   await expect(exporter).toHaveAttribute('aria-expanded', 'true')
-  await expect(app(page).getByRole('button', { name: 'Save project JSON', exact: true })).toBeVisible()
+  await expect(app(page).getByRole('button', { name: 'Save project file', exact: true })).toBeVisible()
   await exporter.click()
   await expect(exporter).toHaveAttribute('aria-expanded', 'false')
   // The plan pages are one link away at the foot of the page.

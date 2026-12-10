@@ -161,6 +161,12 @@ type Props = {
   resolvedBays: number
 }
 const count = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+/** Levels as the summary under the drawing counts them: per bay where every bay has the same, so "4 levels" never sits beside "12 levels". */
+const levelCount = (d: Design) => {
+  const bays = d.bays.length
+  const even = bays > 1 && d.bays.every(bay => bay.openings.length === d.bays[0].openings.length)
+  return even ? count(d.levels / bays, 'level') + ' per bay' : count(d.levels, 'level') + (bays > 1 ? ' in all' : '')
+}
 const modes = (
   <>
     <option value="manual">I place each shelf</option>
@@ -406,7 +412,7 @@ export function Controls({
             <section className="controls-group case-shelf-controls">
               <div className="section-title">
                 <h3>Shelves</h3>
-                <span className="counter">{count(design.levels, 'level')}</span>
+                <span className="counter">{levelCount(design)}</span>
               </div>
               <Select label="Shelf layout" value={i.mode} onChange={mode => update({ mode: mode as Mode })}>
                 {modes}

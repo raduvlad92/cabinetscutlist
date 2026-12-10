@@ -142,7 +142,7 @@ test('room metadata, JSON round-trip, CSV consistency, print assembly', async ({
   await action(page, 'Shopping')
   expect(await readDownload(page, () => action(page, 'Download shopping CSV'))).toBe(shopBefore)
   await action(page, 'Export')
-  const json = await readDownload(page, () => action(page, 'Save project JSON'))
+  const json = await readDownload(page, () => action(page, 'Save project file'))
   expect(JSON.parse(json)).toMatchObject({ version: 2, room: 'Living room', intent: { locks: ['width'] } })
   await main(page)
     .getByLabel('Import Boardform file')

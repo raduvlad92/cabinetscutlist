@@ -98,7 +98,7 @@ Honest gaps a woodworker may hit today, roughly in order of how often:
 - **Sloped ceilings come down toward the wall behind the furniture only.** A ceiling sloping across the width (along a gable wall) is not modelled.
 - **Cases wider than one sheet** (about 2.43 m) are offered at the sheet length; build longer runs as separate cases.
 - **The sheet layout is simple row packing**, good enough to count sheets but not an optimised nesting.
-- **No accounts.** Projects live in this browser; move one to another device or person with a share link or Export → Save project JSON.
+- **No accounts.** Projects live in this browser; move one to another device or person with a share link or Export → Save project file.
 - **Not checked by a physical build.** Confirm hinge, track and bracket templates against the real fittings, and choose wall anchors for your wall.
 
 ## Construction data

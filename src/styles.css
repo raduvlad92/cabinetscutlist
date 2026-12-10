@@ -666,7 +666,7 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .phone-link strong {display:block;margin-bottom:3px;font:600 17px/1.25 var(--display);color:var(--ink)}
 .build-finish {margin-top:14px;color:var(--tape)}
 .build-end {display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.build-actions {position:sticky;bottom:0;display:flex;gap:10px;margin:22px -24px -18px;padding:12px 24px;border-top:1px solid var(--line);border-radius:0 0 12px 12px;background:#fffffff2}
+.build-actions {position:sticky;bottom:0;display:flex;gap:10px;margin:22px -24px -18px;padding:12px 24px;border-top:1px solid var(--line);border-radius:0 0 12px 12px;background:#fff}
 .build-actions .button {min-height:48px;padding-inline:18px;font-size:15px}
 .build-actions .button.primary {flex:1;font-weight:600}
 .build-undo {margin-top:22px}
