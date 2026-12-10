@@ -189,7 +189,7 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .number-field,.select-field,.text-field {min-width:0;display:grid;gap:5px;font-size:12.5px;font-weight:500;align-content:start;color:var(--sub)}
 .number-field > label {line-height:1.25}
 .controls-group > .number-field,.controls-group > .select-field,.controls-group > .toggle-row,.case-shelves > * + * {margin-top:10px}
-.field-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.field-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
 .field-grid + .field-grid {margin-top:9px}
 .field-box,.select-wrap,.text-field input {min-width:0;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;min-height:38px;color:var(--ink)}
 .field-box {display:flex;align-items:center;gap:4px;padding:0 4px 0 9px}

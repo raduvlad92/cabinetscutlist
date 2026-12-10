@@ -162,16 +162,55 @@ export async function shareHash(project: Project): Promise<string> {
     return SHARE + 'j' + toBase64Url(json)
   }
 }
+/**
+ * A shorter link, for a code a phone has to scan: only what differs from a fixed starting project is
+ * packed, which makes the code about a third of the size. The starting project is frozen here, apart
+ * from the app's own defaults, so a link made today reads the same after those defaults change. A new
+ * starting project would get a letter of its own.
+ */
+const COMPACT_BASE: unknown = JSON.parse(
+  '{"version":2,"name":"Untitled project","room":"","intent":{"form":"wall","width":800,"height":1000,"depth":250,"shelves":[{"id":"S01","width":800,"depth":250,"y":1200}],"spacing":320,"nextId":2,"bays":1,"bayMode":"auto","bayRules":{},"mode":"manual","levels":3,"back":false,"doors":"none","scope":"all","handing":"auto","leaves":"auto","slidingMount":"auto","locks":[],"priority":"dimensions","space":{"width":0,"height":0,"depth":0,"swing":0},"ceiling":{"slope":"none","height":2400,"from":600,"angle":45,"gap":10,"beyond":"level"},"material":{"name":"Birch plywood","thickness":18,"back":6,"density":680,"stockLength":2440,"stockWidth":1220,"grain":true,"edge":0,"kerf":3,"trim":5},"rules":{"span":850,"wallSpan":650,"overhang":100,"load":16,"fit":1,"itemHeight":0,"hand":0,"itemDepth":0,"access":0,"grid":0,"brace":"rail","substrate":"unknown","doorWidth":500,"increment":1}}}'
+)
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+/** What `value` changes in `base`: objects key by key, anything else whole. Keys that `value` drops are listed under "-". */
+function delta(value: unknown, base: unknown): unknown {
+  if (!isRecord(value) || !isRecord(base)) return JSON.stringify(value) === JSON.stringify(base) ? undefined : value
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const change = key in base ? delta(value[key], base[key]) : value[key]
+    if (change !== undefined) out[key] = change
+  }
+  const dropped = Object.keys(base).filter(key => !(key in value))
+  if (dropped.length) out['-'] = dropped
+  return Object.keys(out).length ? out : undefined
+}
+/** `base` with a change from `delta` applied. The result is checked like any project file before it is used. */
+function patch(base: unknown, change: unknown): unknown {
+  if (!isRecord(base) || !isRecord(change)) return change
+  const out: Record<string, unknown> = { ...base }
+  for (const key of Array.isArray(change['-']) ? change['-'] : []) if (typeof key === 'string') delete out[key]
+  for (const [key, next] of Object.entries(change)) if (key !== '-' && key !== '__proto__') out[key] = key in base ? patch(base[key], next) : next
+  return out
+}
+/** The address fragment (without `#`) for a code to scan. Falls back to the full link where the browser cannot deflate. */
+export async function compactHash(project: Project): Promise<string> {
+  const change = delta(JSON.parse(JSON.stringify(project)), COMPACT_BASE) ?? {}
+  try {
+    return SHARE + 'c' + toBase64Url(await pump(new TextEncoder().encode(JSON.stringify(change)), new CompressionStream('deflate-raw'), SHARE_LIMIT))
+  } catch {
+    return shareHash(project)
+  }
+}
 /** The project in an address fragment: null when the fragment is not a shared project; throws when it is one that cannot be read. */
 export async function readShare(hash: string): Promise<Project | null> {
   const text = hash.replace(/^#/, '')
   if (!text.startsWith(SHARE)) return null
   const kind = text[SHARE.length]
   const bytes = fromBase64Url(text.slice(SHARE.length + 1))
-  if (kind !== 'z' && kind !== 'j') throw new Error('format')
+  if (kind !== 'z' && kind !== 'j' && kind !== 'c') throw new Error('format')
   if (bytes.length > SHARE_LIMIT) throw new Error('size')
-  const json = kind === 'z' ? await pump(bytes, new DecompressionStream('deflate-raw'), SHARE_LIMIT) : bytes
-  return readProject(new TextDecoder().decode(json))
+  const json = new TextDecoder().decode(kind === 'j' ? bytes : await pump(bytes, new DecompressionStream('deflate-raw'), SHARE_LIMIT))
+  return readProject(kind === 'c' ? JSON.stringify(patch(COMPACT_BASE, JSON.parse(json))) : json)
 }
 export const backupKey = storageKey + '-unreadable'
 /**

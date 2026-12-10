@@ -251,8 +251,8 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
           {current.kind === 'sheet' && (
             <>
               <p className="build-text">
-                {fmt(current.sheet.sheet.t)} mm thick. Follow the numbers: square the sheet, rip the strips, then crosscut each strip into boards. Support both
-                sides of every cut so the board does not pinch the blade or drop.
+                {fmt(current.sheet.sheet.t)} mm thick. Follow the numbers: square the sheet, rip the strips (cuts along the sheet), then crosscut each strip
+                into boards (cuts across it). Support both sides of every cut so the board does not pinch the blade or drop.
               </p>
               <figure className="build-figure">
                 <CutDiagram plan={current.sheet} />

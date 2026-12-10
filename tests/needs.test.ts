@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildPack, glossary, shelfChecks } from '../src/buildpack'
 import { examples } from '../src/examples'
-import type { Style } from '../src/model'
+import { defaultProject, type Project, type Style } from '../src/model'
 import { capacity, capacityText, kindFor, needFor, needs, planFor } from '../src/needs'
 import { buildCards, fingerprint } from '../src/pack/BuildMode'
-import { readProject, readShare, shareHash } from '../src/project'
+import { compactHash, readProject, readShare, shareHash } from '../src/project'
 import { solve } from '../src/solver'
 import { planPages, renderPage, robots, SITE, sitemap } from '../src/site/pages'
 
@@ -142,4 +142,38 @@ test('the workshop words are the ones this design uses, and a record shelf is no
   assert.equal(kindFor(design.label, need('books')), 'Open bookcase')
   assert.equal(kindFor(design.label), 'Open bookcase')
   assert.equal(kindFor('Cabinet', need('records')), 'Cabinet')
+})
+
+test('the short link behind the phone code opens the same project, at about a third of the size', async () => {
+  const doors: Style[] = ['none', 'hinged', 'sliding']
+  const projects = [
+    defaultProject,
+    ...examples.map(e => e.project),
+    ...needs.flatMap(n => doors.map(style => planFor(n, { ...n.size, doors: style }).project)),
+    // A project that drops and renames what the starting project has.
+    { ...defaultProject, name: '', room: 'Hall — "north" wall', intent: { ...defaultProject.intent, shelves: [], locks: ['width', 'bays'] as const } }
+  ] as Project[]
+  for (const project of projects) {
+    const short = await compactHash(project)
+    assert.match(short, /^p=c[\w-]*$/, project.name)
+    assert.deepEqual(await readShare('#' + short), readProject(JSON.stringify(project)), project.name)
+    assert.deepEqual(await readShare('#' + (await shareHash(project))), readProject(JSON.stringify(project)), project.name)
+  }
+  const { project } = planFor(need('records'), { width: 1400, height: 1500, doors: 'none' })
+  const [short, full] = [await compactHash(project), await shareHash(project)]
+  assert.ok(short.length < full.length / 2, short.length + ' against ' + full.length)
+  assert.ok(short.length < 320, 'short enough for an easy code: ' + short.length)
+  // Nonsense in a short link is refused like any damaged file, and cannot reach past the project.
+  const pack = async (value: unknown) => {
+    const stream = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('deflate-raw'))
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+    return '#p=c' + Buffer.from(bytes).toString('base64url')
+  }
+  await assert.rejects(readShare(await pack({ intent: { width: 'wide' } })))
+  await assert.rejects(readShare(await pack({ intent: { '-': ['width'] } })))
+  await assert.rejects(readShare('#p=c!!!'))
+  const odd = await readShare(await pack(JSON.parse('{"__proto__":{"polluted":true},"name":"Odd"}')))
+  assert.equal(odd?.name, 'Odd')
+  assert.equal(({} as { polluted?: boolean }).polluted, undefined)
+  assert.equal((await readShare(await pack({})))?.name, defaultProject.name)
 })

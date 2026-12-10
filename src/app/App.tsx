@@ -35,7 +35,7 @@ import { BuildMode } from '../pack/BuildMode'
 import { BuildPack, PackCard } from '../pack/BuildPack'
 import { usePackPrefs } from '../pack/prefs'
 import { PrintCutting, PrintLabels } from '../pack/sheets'
-import { cutCSV, fileSlug, readProject, readShare, saveDownload, shareHash, shopCSV } from '../project'
+import { compactHash, cutCSV, fileSlug, readProject, readShare, saveDownload, shareHash, shopCSV } from '../project'
 import { columnOptions, solve } from '../solver'
 import { Brand } from './Brand'
 import { insertShelf, shelfStep, snapShelf } from './edit'
@@ -363,8 +363,8 @@ export function App() {
   const closeBuild = useEvent(() => setBuildOpen(false))
   /** Copy a link that opens this project. Without clipboard access the link goes to the address bar instead. */
   const shareUrl = useEvent(async () => location.origin + location.pathname + '#' + (await shareHash(project)))
-  /** The same link with a note to open in build mode: what the QR code on the bench screen carries. */
-  const buildUrl = useEvent(async () => (await shareUrl()) + '&build')
+  /** A shorter link to the same project with a note to open in build mode: what the QR code on the bench screen carries. */
+  const buildUrl = useEvent(async () => location.origin + location.pathname + '#' + (await compactHash(project)) + '&build')
   const copyLink = useEvent(async (): Promise<'copied' | 'address'> => {
     const url = await shareUrl()
     try {
@@ -834,9 +834,9 @@ function summary(d: Design, holds: string) {
       {
         icon: Layers,
         value: plural(shelves.length, 'wall shelf', 'wall shelves'),
-        label: shelves.length ? shelves.map(s => fmt(s.box.y + s.t)).join(', ') + ' mm elevation' : 'Shelf elevations'
+        label: shelves.length ? shelves.map(s => fmt(s.box.y + s.t)).join(', ') + ' mm above the floor' : 'Height above the floor'
       },
-      { icon: Grid2X2, value: plural(brackets.length, 'bracket'), label: 'Wall supports' },
+      { icon: Grid2X2, value: plural(brackets.length, 'bracket'), label: 'Hold it on the wall' },
       { icon: Ruler, value: fmt(d.intent.material.thickness) + ' mm', label: 'Board thickness' }
     ]
   }
