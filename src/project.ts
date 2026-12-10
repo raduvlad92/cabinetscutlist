@@ -111,6 +111,66 @@ export function migrate(data: unknown): unknown {
 export function readProject(json: string): Project {
   return schema.parse(migrate(JSON.parse(json)))
 }
+
+/**
+ * A project packed into a link: its JSON, deflated where the browser can, after `#p=` in the address.
+ * The part after `#` never leaves the browser, so a shared link uploads nothing.
+ */
+const SHARE = 'p='
+const SHARE_LIMIT = 1024 * 1024
+const toBase64Url = (bytes: Uint8Array) => {
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+const fromBase64Url = (text: string) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
+/** Run bytes through a compression stream, giving up past `limit` bytes of output. */
+async function pump(bytes: Uint8Array, stream: CompressionStream | DecompressionStream, limit: number) {
+  const writer = stream.writable.getWriter()
+  // A failed write also fails the read below, which is where it is reported.
+  writer.write(bytes as BufferSource).catch(() => undefined)
+  writer.close().catch(() => undefined)
+  const reader = (stream.readable as ReadableStream<Uint8Array>).getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > limit) {
+      await reader.cancel()
+      throw new Error('size')
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    out.set(chunk, at)
+    at += chunk.length
+  }
+  return out
+}
+/** The address fragment (without `#`) that opens this project. */
+export async function shareHash(project: Project): Promise<string> {
+  const json = new TextEncoder().encode(JSON.stringify(project))
+  try {
+    return SHARE + 'z' + toBase64Url(await pump(json, new CompressionStream('deflate-raw'), SHARE_LIMIT))
+  } catch {
+    return SHARE + 'j' + toBase64Url(json)
+  }
+}
+/** The project in an address fragment: null when the fragment is not a shared project; throws when it is one that cannot be read. */
+export async function readShare(hash: string): Promise<Project | null> {
+  const text = hash.replace(/^#/, '')
+  if (!text.startsWith(SHARE)) return null
+  const kind = text[SHARE.length]
+  const bytes = fromBase64Url(text.slice(SHARE.length + 1))
+  if (kind !== 'z' && kind !== 'j') throw new Error('format')
+  if (bytes.length > SHARE_LIMIT) throw new Error('size')
+  const json = kind === 'z' ? await pump(bytes, new DecompressionStream('deflate-raw'), SHARE_LIMIT) : bytes
+  return readProject(new TextDecoder().decode(json))
+}
 export const backupKey = storageKey + '-unreadable'
 /**
  * The project saved in this browser. A saved project that cannot be read (a newer version, or damaged

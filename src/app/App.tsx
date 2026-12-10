@@ -10,6 +10,7 @@ import {
   FileDown,
   Grid2X2,
   Layers,
+  Link2,
   PanelTop,
   Columns2,
   Printer,
@@ -22,12 +23,16 @@ import {
 } from 'lucide-react'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { buildPack } from '../buildpack'
 import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
 import type { Example } from '../examples'
-import { defaultProject, fmt, frameProject, type Design, type Intent, type Shelf, type Style } from '../model'
+import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Shelf, type Style } from '../model'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
-import { cutCSV, fileSlug, readProject, saveDownload, shopCSV } from '../project'
+import { BuildPack, PackCard } from '../pack/BuildPack'
+import { usePackPrefs } from '../pack/prefs'
+import { PrintCutting, PrintLabels } from '../pack/sheets'
+import { cutCSV, fileSlug, readProject, readShare, saveDownload, shareHash, shopCSV } from '../project'
 import { columnOptions, solve } from '../solver'
 import { insertShelf, shelfStep, snapShelf } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -67,8 +72,10 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [conversion, setConversion] = useState<{ doors: Style; reuse: boolean } | null>(null)
-  const [printing, setPrinting] = useState(false)
+  const [printing, setPrinting] = useState<false | 'plan' | 'labels' | 'cutting'>(false)
   const [welcome, setWelcome] = useState(firstVisit)
+  const [packOpen, setPackOpen] = useState(false)
+  const [prefs, setPrefs] = usePackPrefs()
   const importInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
 
@@ -100,6 +107,8 @@ export function App() {
             : 'Current design'
   const current = status === 'Current design'
   const enabled = !incomplete.length && !conditional && !proposed && !design.issues.length
+  // The build pack reads a design that can be built as it stands.
+  const pack = useMemo(() => (enabled ? buildPack(design, prefs.cutting) : null), [enabled, design, prefs.cutting])
   const selection = (design.parts.some(p => p.id === selected) ? selected : '') || design.parts.find(p => p.role === 'Shelf')?.id || ''
   // Until a part is picked, the caption and lists name the first shelf but the drawing marks nothing, so
   // a fresh project shows no outline through its closed doors.
@@ -267,11 +276,46 @@ export function App() {
     setExportOpen(false)
     if (importInput.current) importInput.current.value = ''
   }
-  /** The print layout is built only when it is about to be printed. */
-  const print = useEvent(() => {
+  /** The print layout is built only when it is about to be printed: the plan, or a sheet from the build pack. */
+  const printAs = useEvent((kind: 'plan' | 'labels' | 'cutting') => {
     setExportOpen(false)
-    flushSync(() => setPrinting(true))
+    flushSync(() => setPrinting(kind))
     window.print()
+  })
+  const print = useEvent(() => printAs('plan'))
+  const openPack = useEvent(() => setPackOpen(true))
+  const closePack = useEvent(() => setPackOpen(false))
+  /** Copy a link that opens this project. Without clipboard access the link goes to the address bar instead. */
+  const copyLink = useEvent(async (): Promise<'copied' | 'address'> => {
+    const url = location.origin + location.pathname + '#' + (await shareHash(project))
+    try {
+      await navigator.clipboard.writeText(url)
+      return 'copied'
+    } catch {
+      history.replaceState(null, '', url)
+      return 'address'
+    }
+  })
+  const share = async () => {
+    setExportOpen(false)
+    setMessage(
+      (await copyLink()) === 'copied'
+        ? 'Link copied. Whoever opens it gets their own copy of this project; nothing is uploaded.'
+        : 'The link to this project is now in the address bar. Copy it from there.'
+    )
+  }
+  /** A shared link opens its project as one undo step, so the project that was here is not lost. */
+  const openShared = useEvent((shared: Project) => {
+    const edited = JSON.stringify(project) !== JSON.stringify(defaultProject)
+    replace(shared)
+    setConversion(null)
+    setSelected('')
+    setBay(0)
+    setInvalid({})
+    setOptionIndex(0)
+    setWelcome(false)
+    markWelcomeSeen()
+    setMessage('Opened a shared project, now saved in this browser.' + (edited ? ' Undo brings back the one you had.' : ''))
   })
 
   useEffect(() => {
@@ -296,9 +340,29 @@ export function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [stepBack, stepForward])
   useEffect(() => {
+    const read = async () => {
+      const hash = location.hash
+      if (!hash.startsWith('#p=')) return
+      history.replaceState(null, '', location.pathname + location.search)
+      try {
+        const shared = await readShare(hash)
+        if (shared) openShared(shared)
+      } catch {
+        setMessage('This link could not be opened. Ask for a new one, or for the project file (Export → Save project JSON).')
+      }
+    }
+    void read()
+    window.addEventListener('hashchange', read)
+    return () => window.removeEventListener('hashchange', read)
+  }, [openShared])
+  // An undo behind the open pack can leave a design that cannot be built: the pack closes with it.
+  useEffect(() => {
+    if (!pack) setPackOpen(false)
+  }, [pack])
+  useEffect(() => {
     const media = window.matchMedia('print')
-    const before = () => flushSync(() => setPrinting(true))
-    const after = () => setPrinting(media.matches)
+    const before = () => flushSync(() => setPrinting(kind => kind || 'plan'))
+    const after = () => setPrinting(kind => (media.matches ? kind || 'plan' : false))
     const changed = () => (media.matches ? before() : after())
     window.addEventListener('beforeprint', before)
     window.addEventListener('afterprint', after)
@@ -379,6 +443,9 @@ export function App() {
                   }}
                 >
                   <Upload size={16} /> Import project JSON
+                </button>
+                <button type="button" onClick={() => void share()}>
+                  <Link2 size={16} /> Copy share link
                 </button>
                 <hr />
                 <button type="button" disabled={!enabled} onClick={() => download('cuts')}>
@@ -525,6 +592,7 @@ export function App() {
           <a href="#workshop" className="button mobile-list">
             Cut list and shopping <ArrowDown size={16} />
           </a>
+          {pack && <PackCard pack={pack} open={openPack} />}
           {incomplete.length > 0 && (
             <div className="notice alert" role="status">
               <CircleAlert size={17} />
@@ -594,6 +662,7 @@ export function App() {
             setTab={setTab}
             unit={unit}
             print={print}
+            openPack={pack ? openPack : undefined}
           />
         </ErrorBoundary>
       </main>
@@ -607,7 +676,12 @@ export function App() {
         </span>
         <span>Everything stays in this browser</span>
       </footer>
-      {enabled && printing && <PrintPlan design={design} name={project.name || 'Untitled project'} room={project.room} status={status} />}
+      {pack && packOpen && (
+        <BuildPack design={design} name={project.name} pack={pack} prefs={prefs} setPrefs={setPrefs} close={closePack} print={printAs} share={copyLink} />
+      )}
+      {enabled && printing === 'plan' && <PrintPlan design={design} name={project.name || 'Untitled project'} room={project.room} status={status} />}
+      {pack && printing === 'labels' && <PrintLabels design={design} plan={pack.plan} name={project.name || 'Untitled project'} />}
+      {pack && printing === 'cutting' && <PrintCutting design={design} plan={pack.plan} name={project.name || 'Untitled project'} />}
     </div>
   )
 }

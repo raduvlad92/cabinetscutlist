@@ -37,19 +37,35 @@ The GitHub `production` environment holds the `CLOUDFLARE_ACCOUNT_ID` variable a
 
 The cut list uses length × width, with the length following the specified grain axis. Uprights, backs and doors use their height as length. Track cuts are listed with the shopping items. Sheet layouts use a deterministic row-packing method with kerf, trims and allowed rotation.
 
+## Build pack
+
+The cut list answers "what do I cut?". The build pack answers what a first-timer asks next: how long will this take, can I do it, what do I need, will it hold, what will it cost, and what if I own no saw. A summary card under the drawing (time, level, weight, cuts) opens it as a full-screen page; **Build pack** in the cut list and shopping column opens it too.
+
+- **Time and level.** A time for a careful first build, split into phases (cutting, edges, drilling, assembly, wall, fronts), and a level from First project to Advanced with the reasons behind it. The hardest job in the build sets the level.
+- **Who cuts the boards?** Choose **I cut them** or **The store does**. With the store cutting, the saw leaves the tool list, the time drops, and a plain-text cutting order (boards merged by size, with grain and saw sizes) is ready to copy or print for the counter. Angled edges are listed as cuts to finish at home.
+- **Cuts in order.** Each sheet is drawn with every cut numbered in the order it is made: trim two edges square, rip the strips, crosscut each strip into boards, then narrow any board that shares a wider strip. The steps under each sheet say the same in words. Offcuts worth keeping are drawn with their sizes, and the pack says how many more shelves they would make.
+- **Tools.** A checklist worked out from the hardware in the design (a 35 mm Forstner bit only when there are cup hinges, a hacksaw only for sliding tracks, and so on). Tick what you own and the rest is the list to borrow or buy; ticks are remembered in this browser.
+- **Shelf strength.** For each shelf, the evenly spread load it carries with sag kept to 1 mm in 300 mm after years of use, set against a full row of books (30 kg per metre). A shelf that would sag under books gets the longest span that would not. Wall shelves are also checked for overhang beyond the brackets and against the bracket rating.
+- **Cost.** Type the price of one sheet, pack or piece once; prices and the currency symbol are kept in this browser and reused in every project.
+- **Labels.** One printable label per board with its ID, name, finished size, the sheet and strip it comes from, and a small drawing with that board picked out. **Print labels** and **Print cutting sheet** make A4 pages.
+- **Share link.** **Copy share link** (also under Export) puts the whole project in a link; nothing is uploaded. Opening one replaces the open project as a single undo step and saves it in that browser.
+
+The times, the stiffness of each board material and the book load are planning values, written out in `src/buildpack.ts` (`pace`, `stockFor`, `BOOKS`, `SAG`). They are estimates to plan with, not measurements of a real build.
+
 ## What's missing
 
 Honest gaps a woodworker may hit today, roughly in order of how often:
 
 - **Millimetres and centimetres only.** No inches or fractions.
-- **No prices.** The shopping list gives quantities and packs, not costs.
-- **One sheet material at a time** (birch plywood by default; thickness, sheet size and name are editable in Build settings). No solid timber, MDF/melamine pricing, or edge-banding length.
+- **No price catalogue.** The build pack totals the prices you type in; it does not look up shop prices.
+- **One sheet material at a time** (birch plywood by default; thickness, sheet size and name are editable in Build settings). No solid timber. The build pack reads the stiffness for the strength check from the material's name, and falls back to chipboard, the weakest, for a name it does not know.
+- **Time, level and shelf strength are estimates** from planning values, not from timed or loaded builds.
 - **No drawers, overlay doors, face frames or plinths.** Fronts are inset hinged doors (Blum) or paired sliding doors (Hettich SlideLine 12); wall shelves use Element System Ina brackets only.
 - **Equal-width bays and full-height fronts only.** Bays can differ in shelf layout but not in width; a door always covers the whole height of its bay.
 - **Sloped ceilings come down toward the wall behind the furniture only.** A ceiling sloping across the width (along a gable wall) is not modelled.
 - **Cases wider than one sheet** (about 2.43 m) are offered at the sheet length; build longer runs as separate cases.
 - **The sheet layout is simple row packing**, good enough to count sheets but not an optimised nesting.
-- **No accounts or sharing links.** Projects live in this browser; move them between devices with Export → Save project JSON and Import project JSON.
+- **No accounts.** Projects live in this browser; move one to another device or person with a share link or Export → Save project JSON.
 - **Not checked by a physical build.** Confirm hinge, track and bracket templates against the real fittings, and choose wall anchors for your wall.
 
 ## Construction data
@@ -68,7 +84,7 @@ npm run check        # typecheck, lint, unit tests and build
 npm run test:browser # the editor in Chrome, desktop and phone
 ```
 
-- `npm test` runs the unit tests (node:test via tsx): solver fixtures, the drawn 3D scene, the sloped ceiling, regression tests for fixed faults, and a snapshot of `solve()` for 75 intents (`tests/golden.json`; regenerate it with `UPDATE_GOLDEN=1 npm test` only when a change in output is intended).
+- `npm test` runs the unit tests (node:test via tsx): solver fixtures, the drawn 3D scene, the sloped ceiling, the build pack, regression tests for fixed faults, and a snapshot of `solve()` for 75 intents (`tests/golden.json`; regenerate it with `UPDATE_GOLDEN=1 npm test` only when a change in output is intended).
 - `npm run lint` and `npm run format` use Biome (`biome.json`). `npm run typecheck` covers `src` and `tests`.
 - The browser suite uses installed Google Chrome. It exercises the editor at 1440 × 900 and a 390 × 844 phone viewport, checks real CSV and JSON downloads, and writes screenshots and an A4 PDF to `test-results/`. Solver fixtures use their specified gaps, loads, span caps and setbacks independently of the production catalogue.
 - `.github/workflows/ci.yml` runs all of the above on pushes to `main` and on pull requests.
@@ -76,7 +92,8 @@ npm run test:browser # the editor in Chrome, desktop and phone
 ## Code layout
 
 - `src/solver/` — the pure solver. `evaluate.ts` builds one design in phases (`wall.ts`, `carcass.ts`, `hinged.ts`, `sliding.ts`, `shelves.ts`, `stock.ts`) over a shared build context (`context.ts`); `repair.ts` searches repairs for the closest buildable options, bounded by the number of designs built; `bays.ts` and `columns.ts` choose and offer bay counts.
-- `src/model.ts`, `ceiling.ts`, `catalogue.ts`, `workshop.ts`, `project.ts` — types and defaults, ceiling geometry, hardware profiles, sheet layout / purchases / build steps, and saving, loading and CSV.
+- `src/model.ts`, `ceiling.ts`, `catalogue.ts`, `workshop.ts`, `project.ts` — types and defaults, ceiling geometry, hardware profiles, sheet layout / purchases / build steps, and saving, loading, share links and CSV.
+- `src/buildpack.ts` — the pure build-pack engine, read from a solved design: cut sequence and offcuts, cutting order, tools, time, level, weights and shelf strength. `src/pack/` holds its page (`BuildPack.tsx`), the numbered sheets, labels and printouts (`sheets.tsx`) and the prices, tools and cutting choice kept in the browser (`prefs.ts`).
 - `src/app/` — the app shell: `App.tsx`, the undo history and autosave hook (`useProject.ts`), pure edit helpers (`edit.ts`), the cards under the drawing (`panels.tsx`) and an error boundary that keeps a fault in one panel from blanking the app.
 - `src/view3d/` — the three.js view: geometry with real-size texture coordinates, procedural plywood materials, the scene builder and the viewport component.
 - `src/Drawing.tsx`, `PlanView.tsx`, `IsoView.tsx`, `iso.ts`, `shapes.ts` — the drawn views. `Controls.tsx` and `Outputs.tsx` are the two side columns.
