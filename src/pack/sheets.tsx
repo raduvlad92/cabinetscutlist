@@ -1,12 +1,30 @@
+import { useEffect, useRef, useState } from 'react'
 import { cutOrder, type Cut, type CutPlan, type SheetPlan } from '../buildpack'
 import { fmt, type Design } from '../model'
 
 const sheetTitle = (plan: SheetPlan) => 'Sheet ' + (plan.index + 1) + ' · ' + plan.sheet.material + ', ' + fmt(plan.sheet.t) + ' mm'
 
+/** The drawn width of an element in CSS pixels, 0 until it has been laid out. */
+function useWidth<T extends Element>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
 /** One sheet with its boards, the offcuts worth keeping and every cut numbered in the order it is made. */
 export function CutDiagram({ plan }: { plan: SheetPlan }) {
   const { sheet, cuts, offcuts } = plan
-  const r = sheet.length / 44
+  const [ref, width] = useWidth<SVGSVGElement>()
+  // On a narrow screen the numbers and names are drawn larger, so they stay readable at phone width.
+  const k = width ? Math.min(1.6, Math.max(1, 640 / width)) : 1
+  const r = (sheet.length / 44) * k
   // Trims and rips are numbered in the margin, where they start; the other cuts on their own line.
   const badge = (c: Cut): [number, number] =>
     c.kind === 'trim'
@@ -21,33 +39,52 @@ export function CutDiagram({ plan }: { plan: SheetPlan }) {
           : [(c.line[0] + c.line[2]) / 2, c.line[1]]
   return (
     <svg
+      ref={ref}
       className="cut-diagram"
-      viewBox={[-r * 2.8, -r * 2.8, sheet.length + r * 3.2, sheet.width + r * 3.2].join(' ')}
+      viewBox={[-r * 2.8, -r * 2.8, sheet.length + r * 4, sheet.width + r * 4].join(' ')}
       role="img"
       aria-label={sheetTitle(plan) + ': ' + cuts.length + ' numbered cuts'}
     >
       <rect className="stock" width={sheet.length} height={sheet.width} />
-      {offcuts.map((o, n) => (
-        <g className="offcut" key={n}>
-          <rect x={o.x} y={o.y} width={o.length} height={o.width} />
-          {o.length > 420 && o.width > 90 && (
-            <text x={o.x + o.length / 2} y={o.y + o.width / 2} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(60, o.width * 0.3)}>
-              offcut {o.length} × {o.width}
-            </text>
-          )}
-        </g>
-      ))}
+      {offcuts.map((o, n) => {
+        const text = 'offcut ' + o.length + ' × ' + o.width
+        const size = Math.min(60 * k, o.width * 0.3)
+        return (
+          <g className="offcut" key={n}>
+            <rect x={o.x} y={o.y} width={o.length} height={o.width} />
+            {o.width > 90 && o.length > text.length * size * 0.5 + 40 && (
+              <text x={o.x + o.length / 2} y={o.y + o.width / 2} textAnchor="middle" dominantBaseline="central" fontSize={size}>
+                {text}
+              </text>
+            )}
+          </g>
+        )
+      })}
       {sheet.placements.map(p => {
-        const size = Math.min(84, p.b * 0.42, (p.a / (p.id.length + 1)) * 1.5)
+        const size = Math.min(84 * k, p.b * 0.42, (p.a / (p.id.length + 1)) * 1.5)
+        const dims = fmt(p.a) + ' × ' + fmt(p.b)
+        const small = Math.min(52 * k, size * 0.66)
+        const base = p.y + 12 + size * 0.8
+        // The size sits beside the name where the board is long enough, else under it, else it is left to the steps.
+        const beside = p.x + 14 + p.id.length * size * 0.56 + size * 0.35
+        const fitsBeside = beside + dims.length * small * 0.5 + 10 <= p.x + p.a
+        // A crosscut number sits low on this board's left edge: text under the name must end above it.
+        const left = cuts.find(
+          c =>
+            c.kind === 'cross' && Math.abs(c.line[0] - p.x) < 12 && Math.min(c.line[1], c.line[3]) <= p.y + 1 && Math.max(c.line[1], c.line[3]) >= p.y + p.b - 1
+        )
+        const floor = left ? badge(left)[1] - r : p.y + p.b
+        const under = base + small * 1.3
+        const fitsUnder = under + small * 0.3 <= floor && dims.length * small * 0.5 + 28 <= p.a
         return (
           <g className="piece" key={p.id}>
             <rect x={p.x} y={p.y} width={p.a} height={p.b} />
-            <text x={p.x + 14} y={p.y + 12 + size * 0.8} fontSize={size}>
+            <text x={p.x + 14} y={base} fontSize={size}>
               {p.id}
             </text>
-            {p.b > 220 && p.a > 380 && (
-              <text className="size" x={p.x + 14} y={p.y + 30 + size * 0.8 + 52} fontSize="52">
-                {fmt(p.a)} × {fmt(p.b)}
+            {(fitsBeside || fitsUnder) && (
+              <text className="size" x={fitsBeside ? beside : p.x + 14} y={fitsBeside ? base : under} fontSize={small}>
+                {dims}
               </text>
             )}
           </g>
