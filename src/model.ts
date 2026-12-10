@@ -74,7 +74,9 @@ export type Intent = {
     increment: number
   }
 }
-export type Project = { version: 2; name: string; room: string; intent: Intent }
+/** What the furniture was sized to hold, when it was started from a need rather than from dimensions. */
+export type Purpose = 'books' | 'records' | 'shoes' | 'files' | 'pantry' | 'custom'
+export type Project = { version: 2; name: string; room: string; purpose?: Purpose; intent: Intent }
 export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door'
 export type Box = { x: number; y: number; z: number; w: number; h: number; d: number }
 /**

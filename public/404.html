@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
+    <meta name="description" content="This Boardform page does not exist. Open the planner to design a shelf or cabinet and get its cut list." />
     <meta name="theme-color" content="#143a30" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Page not found | Boardform</title>
@@ -38,16 +39,26 @@
         line-height: 1.5;
         color: #47524c;
       }
-      a {
+      .home {
         display: inline-block;
-        padding: 11px 18px;
+        padding: 0;
+        border-radius: 14px;
+        background: none;
+        line-height: 0;
+      }
+      .home:hover {
+        background: none;
+      }
+      .open {
+        display: inline-block;
+        padding: 13px 20px;
         border-radius: 8px;
         background: #1d4a3e;
         color: #fff;
         font-weight: 600;
         text-decoration: none;
       }
-      a:hover {
+      .open:hover {
         background: #143a30;
       }
       a:focus-visible {
@@ -58,6 +69,7 @@
   </head>
   <body>
     <main>
+      <a class="home" href="/" aria-label="Boardform home" title="Boardform home">
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <rect width="64" height="64" rx="14" fill="#143a30" />
         <g fill="none" stroke="#f5b82e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
@@ -65,9 +77,10 @@
           <path d="M13 26.5h38M13 39.5h38M32 26.5v13" />
         </g>
       </svg>
+      </a>
       <h1>This page doesn't exist</h1>
       <p>The link may be mistyped or out of date. Your project is still saved in this browser.</p>
-      <a href="/">Open Boardform</a>
+      <a class="open" href="/">Open Boardform</a>
     </main>
   </body>
 </html>

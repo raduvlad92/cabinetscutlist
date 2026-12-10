@@ -407,7 +407,12 @@ export function Controls({
                 {modes}
               </Select>
               {i.mode === 'target' && field('Levels per bay', 'levels', '')}
-              {i.mode === 'auto' && <p className="hint">Auto fits items using Build settings. Default item height is 200 mm.</p>}
+              {i.mode === 'auto' && (
+                <p className="hint">
+                  Fits as many levels as hold an item {fmt(i.rules.itemHeight || 200)} mm tall
+                  {i.rules.hand > 0 ? ' with ' + fmt(i.rules.hand) + ' mm above it for a hand' : ''}. Change the item height under Build settings.
+                </p>
+              )}
               <details className="disclosure bay-controls">
                 <summary>
                   Set up a bay <ChevronDown size={15} />

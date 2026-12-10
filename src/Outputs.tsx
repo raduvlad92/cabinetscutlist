@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Box, ClipboardCheck, ClipboardList, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
+import { ArrowDownToLine, Box, ClipboardCheck, ClipboardList, Hammer, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { Drawing } from './Drawing'
 import { fmt, type Design } from './model'
@@ -20,8 +20,10 @@ type Props = {
   print: () => void
   /** Opens the build pack; absent while the design cannot be built. */
   openPack?: () => void
+  /** Opens the step-by-step build mode; absent while the design cannot be built. */
+  openBuild?: () => void
 }
-export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print, openPack }: Props) {
+export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print, openPack, openBuild }: Props) {
   const cutGroups = groupParts(d.parts)
   const newCuts = d.parts.filter(p => !p.existing).length
   const fittings = d.purchases.filter(p => !p.sku.startsWith('STOCK-') && p.sku !== 'WALL-UNKNOWN' && (p.packs > 0 || p.supplied > 0)).length
@@ -170,6 +172,11 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
           )}
           {hasLists && tab === 'steps' && (
             <div className="steps-list">
+              {openBuild && (
+                <button type="button" className="button steps-build" onClick={openBuild}>
+                  <Hammer size={15} /> Build it step by step
+                </button>
+              )}
               {d.steps.map((step, n) => (
                 <BuildStep key={step.title} design={d} index={n} select={select} />
               ))}
@@ -291,7 +298,7 @@ function BuildStep({ design: d, index: n, select }: { design: Design; index: num
   )
 }
 
-function StepHardware({ design, ids }: { design: Design; ids: string[] }) {
+export function StepHardware({ design, ids }: { design: Design; ids: string[] }) {
   const grouped = new Map<string, { name: string; parts: Set<string>; qty: number }>()
   for (const unit of design.hardware.filter(h => ids.includes(h.id))) {
     const item = grouped.get(unit.sku) ?? { name: design.purchases.find(p => p.sku === unit.sku)?.name ?? unit.sku, parts: new Set<string>(), qty: 0 }

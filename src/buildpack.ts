@@ -389,6 +389,9 @@ export function stockFor(name: string): Stock {
 const G = 9.81
 /** A full row of books, kg per metre of shelf. */
 export const BOOKS = 30
+/** What stands on the shelves: its name in a sentence and what a metre of it weighs, kg. */
+export type ShelfLoad = { many: string; kg: number }
+const books: ShelfLoad = { many: 'books', kg: BOOKS }
 /** Sag that starts to show: 1 mm in every 300 mm of span, after years under load. */
 export const SAG = 300
 
@@ -403,17 +406,17 @@ export type ShelfCheck = {
   t: number
   /** What the shelf carries, evenly spread, on top of its own weight, kg. */
   capacity: number
-  /** A full row of books on this shelf, kg. */
-  books: number
+  /** A full row of the load on this shelf, kg. */
+  full: number
   ok: boolean
   /** What sets the capacity: the board sagging, or the rated load of its brackets. */
   limit: 'sag' | 'brackets'
-  /** For a shelf that would sag under books: the longest span that would not, mm. */
+  /** For a shelf that would sag under a full row: the longest span that would not, mm. */
   maxSpan?: number
 }
 
-/** What every shelf carries before it visibly sags, against a full row of books. */
-export function shelfChecks(d: Design): { stock: Stock; checks: ShelfCheck[] } {
+/** What every shelf carries before it visibly sags, against a full row of what it is for (books unless told). */
+export function shelfChecks(d: Design, load: ShelfLoad = books): { stock: Stock; load: ShelfLoad; checks: ShelfCheck[] } {
   const m = d.intent.material
   const stock = stockFor(m.name)
   const checks: ShelfCheck[] = []
@@ -439,23 +442,23 @@ export function shelfChecks(d: Design): { stock: Stock; checks: ShelfCheck[] } {
       }
     }
     const capacity = Math.max(0, Math.floor(carried - self))
-    const books = Math.round((BOOKS * p.a) / 1000)
-    const ok = capacity >= books
-    // Capacity falls with the square of the span while a row of books grows with it.
+    const full = Math.round((load.kg * p.a) / 1000)
+    const ok = capacity >= full
+    // Capacity falls with the square of the span while a full row grows with it.
     const maxSpan =
-      ok || limit !== 'sag' || brackets.length > 1 ? undefined : Math.floor(Math.cbrt(sagLoad(1, p.b, p.t, stock) / (BOOKS / 1000 + perMm)) / 10) * 10
+      ok || limit !== 'sag' || brackets.length > 1 ? undefined : Math.floor(Math.cbrt(sagLoad(1, p.b, p.t, stock) / (load.kg / 1000 + perMm)) / 10) * 10
     const twin = checks.find(c => c.span === round(span) && c.depth === p.b && c.t === p.t && c.capacity === capacity && c.limit === limit)
     if (twin) twin.ids.push(p.id)
-    else checks.push({ ids: [p.id], span: round(span), depth: p.b, t: p.t, capacity, books, ok, limit, maxSpan })
+    else checks.push({ ids: [p.id], span: round(span), depth: p.b, t: p.t, capacity, full, ok, limit, maxSpan })
   }
-  return { stock, checks }
+  return { stock, load, checks }
 }
 
 // ───────────────────────────── The pack ─────────────────────────────
 
 export type Pack = ReturnType<typeof buildPack>
-/** Everything around the cut list for one solved design. */
-export function buildPack(d: Design, cutting: Cutting) {
+/** Everything around the cut list for one solved design. `load` is what the shelves are for, when the project says. */
+export function buildPack(d: Design, cutting: Cutting, load?: ShelfLoad) {
   const plan = cutPlan(d)
   return {
     cutting,
@@ -465,6 +468,6 @@ export function buildPack(d: Design, cutting: Cutting) {
     tools: toolList(d, cutting, plan),
     effort: effort(d, cutting, plan),
     skill: skill(d, cutting, plan),
-    strength: shelfChecks(d)
+    strength: shelfChecks(d, load)
   }
 }
