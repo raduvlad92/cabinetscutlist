@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildPack, glossary, shelfChecks } from '../src/buildpack'
+import { wholeWidth } from '../src/app/edit'
 import { examples } from '../src/examples'
 import { defaultProject, type Project, type Style } from '../src/model'
 import { capacity, capacityText, kindFor, needFor, needs, planFor } from '../src/needs'
@@ -176,4 +177,22 @@ test('the short link behind the phone code opens the same project, at about a th
   assert.equal(odd?.name, 'Odd')
   assert.equal(({} as { polluted?: boolean }).polluted, undefined)
   assert.equal((await readShare(await pack({})))?.name, defaultProject.name)
+})
+
+test('a case whose boards come out at fractions is offered a width that makes them whole', () => {
+  const start = planFor(need('records'), { width: 1400, height: 1500, doors: 'none' }).project.intent
+  const whole = (i: typeof start) => wholeWidth(solve(i).requested)
+  // The start screen already settles on whole boards.
+  assert.equal(whole(start), null)
+  // Typed back to the room's width, three bays no longer divide evenly.
+  const offer = whole({ ...start, width: 1400 })
+  assert.ok(offer && offer.width < 1400 && offer.width >= 1388, JSON.stringify(offer))
+  assert.ok(offer.odd % 1 !== 0)
+  const fixed = solve({ ...start, width: offer.width }).requested
+  assert.equal(fixed.issues.length, 0)
+  assert.ok(fixed.parts.every(p => p.a % 1 === 0 && p.b % 1 === 0))
+  assert.equal(whole({ ...start, width: offer.width }), null)
+  // A locked width is left alone, and so is a wall shelf.
+  assert.equal(whole({ ...start, width: 1400, locks: ['width'] }), null)
+  assert.equal(wholeWidth(solve(defaultProject.intent).requested), null)
 })

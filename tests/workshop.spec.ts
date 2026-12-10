@@ -145,7 +145,7 @@ test('room metadata, JSON round-trip, CSV consistency, print assembly', async ({
   const json = await readDownload(page, () => action(page, 'Save project file'))
   expect(JSON.parse(json)).toMatchObject({ version: 2, room: 'Living room', intent: { locks: ['width'] } })
   await main(page)
-    .getByLabel('Import Boardform file')
+    .getByLabel('Open project file')
     .setInputFiles({ name: 'project.json', mimeType: 'application/json', buffer: Buffer.from(json) })
   await expect(main(page).getByText('Project imported.', { exact: true })).toBeVisible()
   await action(page, 'Build steps')

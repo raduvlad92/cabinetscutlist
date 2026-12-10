@@ -37,6 +37,7 @@ A case made for records, shoes, files or jars is labelled Open shelving, not Ope
 
 ## Edit and take to the workshop
 
+- **Whole millimetres.** When a width leaves boards at a fraction of a millimetre (three bays in 1400 mm give 442.667), the editor offers the nearest narrower width where every board is a whole number, in one click.
 - Add shelves and edit their dimensions, elevations and the spacing above the shelf below. Drag a shelf in the front or side view, or focus it and use the arrow keys (Shift for 10 mm); a whole drag is one undo step. Preview a bookcase or cabinet before applying the conversion: the preview lists the panels, supports and door fittings it adds, the brackets and wall fixings it replaces, and each board's new size and relative elevation. Existing boards can be reused at their original dimensions.
 - **Bays** default to Auto: the solver picks the fewest bays that keep each clear shelf span, sliding run and hinged opening within its limits, and explains every added partition. Typing a count, using the divider buttons or locking the count makes it an explicit request; a conflict then becomes a **Closest option**.
 - **Split into columns**: when a column is wide enough to become two of at least 350 mm, or when paired doors would meet on a shared divider, a card lists column counts, each solved in full with its column width, doors and shelves. The suggestion is the fewest columns of 350–650 mm whose doors do not meet. Choosing one sets the bay count (undoable).

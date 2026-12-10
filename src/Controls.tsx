@@ -98,7 +98,11 @@ export function NumberField({ label, value, onChange, missing, unit = 'mm', opti
             aria-label={(lock ? 'Unlock ' : 'Lock ') + label}
             aria-pressed={lock}
             onClick={onLock}
-            title={(lock ? 'Unlock ' : 'Lock ') + label}
+            title={
+              lock
+                ? label + ' is locked: Boardform will not change it. Click to unlock.'
+                : 'Lock ' + label + ': keep it as typed when Boardform adjusts the plan.'
+            }
           >
             {lock ? <LockKeyhole size={13} /> : <UnlockKeyhole size={13} />}
           </button>
@@ -406,7 +410,13 @@ export function Controls({
                 label="Back panel"
                 checked={i.back}
                 onChange={() => update({ back: !i.back })}
-                detail={i.back ? i.material.back + ' mm applied plywood' : i.rules.brace === 'rail' ? 'Rear bracing rails' : 'Wall-restraint bracing'}
+                detail={
+                  i.back
+                    ? i.material.back + ' mm plywood screwed on the back'
+                    : i.rules.brace === 'rail'
+                      ? 'No back: rails across the back keep it square'
+                      : 'No back: fixing to the wall keeps it square'
+                }
               />
             </section>
             <section className="controls-group case-shelf-controls">
@@ -464,7 +474,7 @@ export function Controls({
                   />
                 )}
                 <button className="text-button" onClick={() => bayRule({ mode: 'target', levels: 1 })}>
-                  Leave this bay tall
+                  No shelves in this bay
                 </button>
               </details>
               {i.mode === 'manual' && (
@@ -586,7 +596,7 @@ export function Controls({
               )}
               {i.doors === 'hinged' && (
                 <>
-                  <Select label="Doors per opening" value={i.leaves} onChange={v => update({ leaves: v === 'auto' ? 'auto' : (Number(v) as 1 | 2) })}>
+                  <Select label="Doors on each bay" value={i.leaves} onChange={v => update({ leaves: v === 'auto' ? 'auto' : (Number(v) as 1 | 2) })}>
                     <option value="auto">Auto</option>
                     <option value="1">One door</option>
                     <option value="2">A pair of doors</option>

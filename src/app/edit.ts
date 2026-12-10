@@ -1,4 +1,5 @@
 import { addShelf, type Design, type Intent, type Shelf } from '../model'
+import { solve } from '../solver'
 
 /** Where a new case shelf goes: the middle of the tallest opening of the case as built. */
 export function insertShelf(intent: Intent, built: Design, source?: Shelf): Intent {
@@ -47,4 +48,23 @@ export function shelfStep(intent: Intent, shelf: Shelf, direction: number, large
   const grid = intent.rules.grid
   if (intent.form === 'case' && grid > 0 && !shelf.fixed) return direction * grid * (large ? 3 : 1)
   return direction * (large ? 10 : 1)
+}
+
+/**
+ * A width a few millimetres narrower at which every board measures a whole millimetre, when this
+ * design's boards do not. Null when the boards are whole already, the width is locked, or no nearby
+ * width helps (a sloped top cuts at fractions whatever the width).
+ */
+export function wholeWidth(d: Design): { width: number; odd: number } | null {
+  const i = d.intent
+  if (i.form !== 'case' || d.issues.length || i.locks.includes('width')) return null
+  const fraction = (design: Design) => design.parts.flatMap(p => [p.a, p.b]).find(n => n % 1 !== 0)
+  const odd = fraction(d)
+  if (odd === undefined) return null
+  for (let less = 1; less <= 12; less++) {
+    const next = solve({ ...i, width: Math.ceil(i.width) - less }).requested
+    if (next.issues.length || next.bays.length !== d.bays.length) return null
+    if (fraction(next) === undefined) return { width: next.intent.width, odd }
+  }
+  return null
 }

@@ -131,6 +131,7 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
                 <span>Boards to cut</span>
                 <strong>{newCuts}</strong>
               </div>
+              <p className="hint codes">Codes like F-L and S01 name each board. The drawings, the cutting order and the labels use the same ones.</p>
             </>
           )}
           {hasLists && tab === 'shopping' && (

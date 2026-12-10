@@ -46,6 +46,7 @@ Act as someone who has never built furniture and has never seen this site. Do ea
 5. **Plan pages.** Open `/bookcase-plans/` and `/record-shelf-plans/`. Is there a drawing, a cut list and a button into the planner? Click one of the other sizes: does the planner open at that size? Go back to the page and click the logo: are you in the planner's home?
 6. **A wrong address.** Open `/no-such-page`. Is there a way home? Does the logo take you there?
 7. **Try to break it.** Sizes of 0, 99999 and letters; an empty field; Undo and Redo; the Export menu; the mm/cm switch; pressing Escape in a full-screen page.
+8. **The editor's words.** Make a plan, then `list` the Configure panel: sizes, Structure, Shelves, the fold-out for one bay, Doors with each style, and Build settings with every part open. Write down each label a first-timer would not understand and whether a plain line next to it explains it. Does the counter beside Shelves agree with the summary under the drawing? Type a width back to a round number (1400): are you offered a width where every board is a whole millimetre?
 
 ## What to report
 

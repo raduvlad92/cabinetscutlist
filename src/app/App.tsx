@@ -38,7 +38,7 @@ import { PrintCutting, PrintLabels } from '../pack/sheets'
 import { compactHash, cutCSV, fileSlug, readProject, readShare, saveDownload, shareHash, shopCSV } from '../project'
 import { columnOptions, solve } from '../solver'
 import { Brand } from './Brand'
-import { insertShelf, shelfStep, snapShelf } from './edit'
+import { insertShelf, shelfStep, snapShelf, wholeWidth } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
 import { markTyping, useProject } from './useProject'
@@ -77,6 +77,8 @@ export function App() {
   const [optionIndex, setOptionIndex] = useState(0)
   const [exportOpen, setExportOpen] = useState(false)
   const [message, setMessage] = useState('')
+  /** The message that announced a plan made on the start screen: it describes that plan, so an edit takes it down. */
+  const ready = useRef('')
   const [conversion, setConversion] = useState<{ doors: Style; reuse: boolean } | null>(null)
   const [printing, setPrinting] = useState<false | 'plan' | 'labels' | 'cutting'>(false)
   const [welcome, setWelcome] = useState(firstVisit)
@@ -115,6 +117,8 @@ export function App() {
   const wallDesign = useMemo(() => (proposed ? solve(settled).requested : null), [proposed, settled])
   const incomplete = Object.values(invalid)
   const alternative = result.options[optionIndex] ?? result.options[0]
+  const unfinished = incomplete.length > 0
+  const whole = useMemo(() => (proposed || unfinished ? null : wholeWidth(result.requested)), [proposed, unfinished, result])
   const conditional = !alternative ? (result.conditional[optionIndex] ?? result.conditional[0]) : undefined
   const option = alternative ?? conditional
   const design = option?.design ?? result.requested
@@ -160,6 +164,8 @@ export function App() {
   const change = useEvent((patch: Partial<Intent>) => {
     update(patch)
     setOptionIndex(0)
+    // "The plan is ready, 4 levels in each of 3 bays" stops being true at the first edit.
+    setMessage(now => (now && now === ready.current ? '' : now))
   })
   const metadata = useEvent((patch: { name?: string; room?: string }) => commit(p => ({ ...p, ...patch })))
   const stepBack = useEvent(() => {
@@ -262,18 +268,18 @@ export function App() {
     setView('assembly')
     setTab('cuts')
     const bays = plan.design.bays.length
-    setMessage(
+    ready.current =
       '“' +
-        plan.project.name +
-        '” is ready: ' +
-        plural(plan.design.levels / Math.max(1, bays), 'level') +
-        (bays > 1 ? ' in each of ' + bays + ' bays' : '') +
-        (plan.holds ? ', room for ' + plan.holds : '') +
-        '. ' +
-        (plan.note ? plan.note + ' ' : '') +
-        'Change any size and the shelves refit.' +
-        (edited ? ' Undo brings back your previous project.' : '')
-    )
+      plan.project.name +
+      '” is ready: ' +
+      plural(plan.design.levels / Math.max(1, bays), 'level') +
+      (bays > 1 ? ' in each of ' + bays + ' bays' : '') +
+      (plan.holds ? ', room for ' + plan.holds : '') +
+      '. ' +
+      (plan.note ? plan.note + ' ' : '') +
+      'Change any size and the shelves refit.' +
+      (edited ? ' Undo brings back your previous project.' : '')
+    setMessage(ready.current)
     closeWelcome()
     showStage()
   })
@@ -569,7 +575,7 @@ export function App() {
             accept=".json,application/json"
             className="sr-only"
             tabIndex={-1}
-            aria-label="Import Boardform file"
+            aria-label="Open project file"
             onChange={e => void importFile(e.target.files?.[0])}
           />
         </div>
@@ -702,6 +708,21 @@ export function App() {
               <div>
                 <strong>Complete {incomplete.join(', ')}</strong>
                 <p>The preceding numeric result is displayed. Workshop exports are paused.</p>
+              </div>
+            </div>
+          )}
+          {whole && (
+            <div className="notice whole" role="status">
+              <Ruler size={17} />
+              <div>
+                <strong>Some boards measure a fraction of a millimetre</strong>
+                <p>
+                  {fmt(whole.odd)} mm is hard to mark and cut. At {fmt(whole.width)} mm wide, {fmt(intent.width - whole.width)} mm less, every board is a whole
+                  number.
+                </p>
+                <button type="button" className="button" onClick={() => change({ width: whole.width })}>
+                  Make it {fmt(whole.width)} mm wide
+                </button>
               </div>
             </div>
           )}
