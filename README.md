@@ -19,6 +19,19 @@ Merge a pull request to `main` to release to [cutlist.deletecookies.dev](https:/
 
 The GitHub `production` environment holds the `CLOUDFLARE_ACCOUNT_ID` variable and the Worker-scoped `CLOUDFLARE_API_TOKEN` secret. The hostname is managed under the Worker's Custom Domains in Cloudflare. Run `BOARDFORM_TEST_URL=https://cutlist.deletecookies.dev npm run test:browser` to check the live release.
 
+## Start from what it will hold
+
+The start screen asks one question: **What will it hold?** Pick books, vinyl records, shoes, A4 files, jars and tins, or "something else" with the size of your largest item, then give the width and height you have and choose open shelves, hinged doors or sliding doors. Boardform sizes the case for it:
+
+- **Levels fit the thing.** Each level is as tall as the item plus room for a hand (270 mm clear for books, 335 mm for LPs), and the case is as deep as the item plus the back and any doors.
+- **Bays follow the weight.** Records weigh about 60 kg a metre, so no record shelf spans more than 650 mm; shoes weigh 10 kg a metre and may span 850 mm. The width is split into the fewest equal bays that keep every shelf under its span.
+- **It counts what fits.** "3 levels in each of 2 bays, room for about 630 records" is shown before the plan is created, stays in the summary under the drawing ("Room for") and follows every later change of size.
+- **Boards come out in whole millimetres.** A width that would divide into bays of 440.667 mm is made a millimetre or two narrower instead, and the start screen says so.
+
+The plan opens as an ordinary project, so everything below still applies. The needs, their sizes and weights are in `src/needs.ts`. A link such as `/#for=records` opens the start screen on that need, and `/#for=records&w=1400&h=1500` on that size too.
+
+The logo in the top bar is the way home from anywhere: it closes the build pack or build mode and opens the start screen over the project, which is left as it is.
+
 ## Edit and take to the workshop
 
 - Add shelves and edit their dimensions, elevations and the spacing above the shelf below. Drag a shelf in the front or side view, or focus it and use the arrow keys (Shift for 10 mm); a whole drag is one undo step. Preview a bookcase or cabinet before applying the conversion: the preview lists the panels, supports and door fittings it adds, the brackets and wall fixings it replaces, and each board's new size and relative elevation. Existing boards can be reused at their original dimensions.
@@ -45,12 +58,26 @@ The cut list answers "what do I cut?". The build pack answers what a first-timer
 - **Who cuts the boards?** Choose **I cut them** or **The store does**. With the store cutting, the saw leaves the tool list, the time drops, and a plain-text cutting order (boards merged by size, with grain and saw sizes) is ready to copy or print for the counter. Angled edges are listed as cuts to finish at home.
 - **Cuts in order.** Each sheet is drawn with every cut numbered in the order it is made: trim two edges square, rip the strips, crosscut each strip into boards, then narrow any board that shares a wider strip. The steps under each sheet say the same in words. Offcuts worth keeping are drawn with their sizes, and the pack says how many more shelves they would make.
 - **Tools.** A checklist worked out from the hardware in the design (a 35 mm Forstner bit only when there are cup hinges, a hacksaw only for sliding tracks, and so on). Tick what you own and the rest is the list to borrow or buy; ticks are remembered in this browser.
-- **Shelf strength.** For each shelf, the evenly spread load it carries with sag kept to 1 mm in 300 mm after years of use, set against a full row of books (30 kg per metre). A shelf that would sag under books gets the longest span that would not. Wall shelves are also checked for overhang beyond the brackets and against the bracket rating.
+- **Shelf strength.** For each shelf, the evenly spread load it carries with sag kept to 1 mm in 300 mm after years of use, set against a full row of what the project is for (records at 60 kg per metre, files at 35, jars at 40, shoes at 10; books at 30 kg per metre when the project does not say). A shelf that would sag under books gets the longest span that would not. Wall shelves are also checked for overhang beyond the brackets and against the bracket rating.
 - **Cost.** Type the price of one sheet, pack or piece once; prices and the currency symbol are kept in this browser and reused in every project.
 - **Labels.** One printable label per board with its ID, name, finished size, the sheet and strip it comes from, and a small drawing with that board picked out. **Print labels** and **Print cutting sheet** make A4 pages.
 - **Share link.** **Copy share link** (also under Export) puts the whole project in a link; nothing is uploaded. Opening one replaces the open project as a single undo step and saves it in that browser.
 
 The times, the stiffness of each board material and the book load are planning values, written out in `src/buildpack.ts` (`pace`, `stockFor`, `BOOKS`, `SAG`). They are estimates to plan with, not measurements of a real build.
+
+## Build mode
+
+**Start building** (on the build pack card, in the pack and above the build steps) turns the plan into one screen per job, made for a phone propped up on the bench:
+
+- **One job per screen, in the order the work is done.** Before you start (tools on the bench, things bought), one screen per sheet with its numbered cuts (or one to collect and check the boards when the store cuts them), any angled edges, then each build step with its drawing, the boards and the fittings it uses, and a last screen when it is built.
+- **Big buttons.** "Done, next" ticks the job and moves on; the list of all steps jumps anywhere.
+- **Your place is kept.** Ticks are saved in the browser against the boards of this design, so closing the page or locking the phone loses nothing, and a changed design starts a new list.
+- **Keep screen on** holds the screen awake while you work, where the browser allows it.
+- **Continue on your phone.** On a wide screen the first step shows a QR code. Scanning it opens the same plan on the phone, straight in build mode. The plan travels inside the code (a share link ending in `&build`); nothing is uploaded.
+
+## Plan pages
+
+The build writes five static pages for people searching for plans: `/bookcase-plans/`, `/record-shelf-plans/`, `/shoe-rack-plans/`, `/file-shelf-plans/` and `/pantry-shelf-plans/`, with `sitemap.xml` and `robots.txt`. Each shows a worked example (drawing, cut list, shopping list, build steps, weight, time, what a shelf carries), the reasons for its sizes, and the same piece in three other sizes that open in the planner at that size. Every figure is worked out by the solver at build time (`src/site/pages.ts`, written into `dist` by `scripts/pages.ts`), so a page cannot promise a board the planner would not draw. The app's footer links to them.
 
 ## What's missing
 
@@ -59,7 +86,9 @@ Honest gaps a woodworker may hit today, roughly in order of how often:
 - **Millimetres and centimetres only.** No inches or fractions.
 - **No price catalogue.** The build pack totals the prices you type in; it does not look up shop prices.
 - **One sheet material at a time** (birch plywood by default; thickness, sheet size and name are editable in Build settings). No solid timber. The build pack reads the stiffness for the strength check from the material's name, and falls back to chipboard, the weakest, for a name it does not know.
-- **Time, level and shelf strength are estimates** from planning values, not from timed or loaded builds.
+- **Time, level, shelf strength and the counts of what fits are estimates** from planning values (a book 28 mm wide, an LP 4.5 mm, a pair of shoes 230 mm), not from timed or loaded builds.
+- **A plan from the start screen can be larger than the room you gave** at the smallest sizes: a case is never lower than one level of the item, and narrow sliding doors need a minimum width. The start screen says when the plan was resized.
+- **Build mode progress stays on one device.** The phone code carries the plan, not the ticks.
 - **No drawers, overlay doors, face frames or plinths.** Fronts are inset hinged doors (Blum) or paired sliding doors (Hettich SlideLine 12); wall shelves use Element System Ina brackets only.
 - **Equal-width bays and full-height fronts only.** Bays can differ in shelf layout but not in width; a door always covers the whole height of its bay.
 - **Sloped ceilings come down toward the wall behind the furniture only.** A ceiling sloping across the width (along a gable wall) is not modelled.
@@ -80,20 +109,22 @@ The editor supports equal-width bays and full-height fronts. The sloped ceiling 
 ## Checks
 
 ```sh
-npm run check        # typecheck, lint, unit tests and build
+npm run check        # typecheck, lint, unit tests and build (the build also writes the plan pages)
 npm run test:browser # the editor in Chrome, desktop and phone
 ```
 
-- `npm test` runs the unit tests (node:test via tsx): solver fixtures, the drawn 3D scene, the sloped ceiling, the build pack, regression tests for fixed faults, and a snapshot of `solve()` for 75 intents (`tests/golden.json`; regenerate it with `UPDATE_GOLDEN=1 npm test` only when a change in output is intended).
+- `npm test` runs the unit tests (node:test via tsx): solver fixtures, the drawn 3D scene, the sloped ceiling, the build pack, the needs (every size from 300 to 2400 mm can be built, measured and loaded), the plan pages, regression tests for fixed faults, and a snapshot of `solve()` for 75 intents (`tests/golden.json`; regenerate it with `UPDATE_GOLDEN=1 npm test` only when a change in output is intended).
 - `npm run lint` and `npm run format` use Biome (`biome.json`). `npm run typecheck` covers `src` and `tests`.
 - The browser suite uses installed Google Chrome. It exercises the editor at 1440 × 900 and a 390 × 844 phone viewport, checks real CSV and JSON downloads, and writes screenshots and an A4 PDF to `test-results/`. Solver fixtures use their specified gaps, loads, span caps and setbacks independently of the production catalogue.
+- `tests/journey.spec.ts` is the first-time builder's way through: a plan from what it will hold, build mode with its place kept across a reload, the phone link, the logo leading home from the editor, the build pack, build mode, the plan pages and the not-found page, and a smoke test that presses every button on the start screen. The plan-page test needs the built site, so it runs with `CI=1` or against `BOARDFORM_TEST_URL`.
 - `.github/workflows/ci.yml` runs all of the above on pushes to `main` and on pull requests.
 
 ## Code layout
 
 - `src/solver/` — the pure solver. `evaluate.ts` builds one design in phases (`wall.ts`, `carcass.ts`, `hinged.ts`, `sliding.ts`, `shelves.ts`, `stock.ts`) over a shared build context (`context.ts`); `repair.ts` searches repairs for the closest buildable options, bounded by the number of designs built; `bays.ts` and `columns.ts` choose and offer bay counts.
 - `src/model.ts`, `ceiling.ts`, `catalogue.ts`, `workshop.ts`, `project.ts` — types and defaults, ceiling geometry, hardware profiles, sheet layout / purchases / build steps, and saving, loading, share links and CSV.
-- `src/buildpack.ts` — the pure build-pack engine, read from a solved design: cut sequence and offcuts, cutting order, tools, time, level, weights and shelf strength. `src/pack/` holds its page (`BuildPack.tsx`), the numbered sheets, labels and printouts (`sheets.tsx`) and the prices, tools and cutting choice kept in the browser (`prefs.ts`).
-- `src/app/` — the app shell: `App.tsx`, the undo history and autosave hook (`useProject.ts`), pure edit helpers (`edit.ts`), the cards under the drawing (`panels.tsx`) and an error boundary that keeps a fault in one panel from blanking the app.
+- `src/buildpack.ts` — the pure build-pack engine, read from a solved design: cut sequence and offcuts, cutting order, tools, time, level, weights and shelf strength. `src/pack/` holds its page (`BuildPack.tsx`), build mode (`BuildMode.tsx`), the phone code (`PhoneLink.tsx`), the numbered sheets, labels and printouts (`sheets.tsx`) and the prices, tools and cutting choice kept in the browser (`prefs.ts`).
+- `src/needs.ts` — what a case is for: the item sizes, weights and spans behind the start screen, the plan made for a need, and the count of what fits. `src/site/pages.ts` renders the plan pages from the same data; `scripts/pages.ts` writes them into the build.
+- `src/app/` — the app shell: `App.tsx`, the start screen (`Welcome.tsx`), the logo that leads home (`Brand.tsx`), the undo history and autosave hook (`useProject.ts`), pure edit helpers (`edit.ts`), the cards under the drawing (`panels.tsx`) and an error boundary that keeps a fault in one panel from blanking the app.
 - `src/view3d/` — the three.js view: geometry with real-size texture coordinates, procedural plywood materials, the scene builder and the viewport component.
 - `src/Drawing.tsx`, `PlanView.tsx`, `IsoView.tsx`, `iso.ts`, `shapes.ts` — the drawn views. `Controls.tsx` and `Outputs.tsx` are the two side columns.

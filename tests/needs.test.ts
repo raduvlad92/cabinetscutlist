@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { buildPack, shelfChecks } from '../src/buildpack'
+import type { Style } from '../src/model'
+import { capacity, capacityText, needFor, needs, planFor } from '../src/needs'
+import { buildCards, fingerprint } from '../src/pack/BuildMode'
+import { readProject, readShare, shareHash } from '../src/project'
+import { solve } from '../src/solver'
+import { planPages, renderPage, robots, SITE, sitemap } from '../src/site/pages'
+
+const need = (id: string) => needFor(id)!
+
+test('a plan for a need can be built, measured and loaded at every size', () => {
+  const doors: Style[] = ['none', 'hinged', 'sliding']
+  let plans = 0
+  for (const n of needs)
+    for (const style of doors)
+      for (let width = 300; width <= 2400; width += 150)
+        for (let height = 300; height <= 2400; height += 300) {
+          const { design: d, project } = planFor(n, { width, height, doors: style })
+          const where = [n.id, style, width, height].join(' ')
+          assert.deepEqual(d.issues, [], where)
+          assert.ok(
+            d.parts.every(p => Number.isInteger(p.a) && Number.isInteger(p.b)),
+            'whole millimetres: ' + where
+          )
+          assert.ok(
+            shelfChecks(d, { many: n.stuff, kg: n.load }).checks.every(c => c.ok),
+            'shelves carry a full row: ' + where
+          )
+          assert.ok(d.levels >= 1, where)
+          assert.equal(project.purpose, n.id)
+          // One level is the floor of the case; every level above it stands on a shelf with a name.
+          assert.equal(project.intent.shelves.length, d.levels / d.bays.length - 1, 'named shelves: ' + where)
+          plans++
+        }
+  assert.equal(plans, needs.length * 3 * 15 * 8)
+})
+
+test('the standard sizes give the plans the start screen promises', () => {
+  const books = planFor(need('books'), { width: 800, height: 1800, doors: 'none' })
+  assert.equal(books.design.bays.length, 1)
+  assert.equal(books.design.levels, 6)
+  assert.equal(books.project.intent.depth, 250)
+  assert.equal(books.project.name, 'Bookcase')
+  assert.equal(capacityText(books.design, need('books')), 'about 160 books')
+  const records = planFor(need('records'), { width: 1000, height: 1100, doors: 'none' })
+  assert.equal(records.design.bays.length, 2)
+  assert.equal(records.design.levels, 6)
+  assert.equal(records.project.intent.depth, 330)
+  assert.equal(capacityText(records.design, need('records')), 'about 630 records')
+  // Doors need room in front of the stored things, so the case is deeper behind them.
+  assert.ok(planFor(need('records'), { width: 1000, height: 1100, doors: 'hinged' }).project.intent.depth > 330)
+  const shoes = planFor(need('shoes'), { width: 800, height: 1000, doors: 'none' })
+  assert.equal(capacity(shoes.design, need('shoes')), shoes.design.levels * 3)
+  assert.match(capacityText(shoes.design, need('shoes')), /^\d+ pairs$/)
+  // Something else: the levels follow the item that was measured, and nothing is counted.
+  const custom = planFor(need('custom'), { width: 900, height: 1500, doors: 'none', item: { height: 400, depth: 350 } })
+  assert.ok(custom.design.bays.every(bay => bay.openings.every(o => o.height >= 430)))
+  assert.equal(capacityText(custom.design, need('custom')), '')
+})
+
+test('what a project is for survives saving and sharing, and nonsense is dropped', async () => {
+  const { project } = planFor(need('pantry'), { width: 600, height: 1800, doors: 'none' })
+  assert.equal(readProject(JSON.stringify(project)).purpose, 'pantry')
+  assert.equal((await readShare('#' + (await shareHash(project))))?.purpose, 'pantry')
+  assert.equal(readProject(JSON.stringify({ ...project, purpose: 'anvils' })).purpose, undefined)
+  assert.equal(readProject(JSON.stringify({ ...project, purpose: undefined })).purpose, undefined)
+})
+
+test('build mode goes from getting ready, through every cut and step, to done', () => {
+  const { design } = planFor(need('records'), { width: 1000, height: 1100, doors: 'none' })
+  const self = buildCards(design, buildPack(design, 'self'))
+  assert.deepEqual(
+    self.map(c => c.kind),
+    ['ready', 'sheet', 'sheet', 'sheet', ...design.steps.map(() => 'step'), 'finish']
+  )
+  assert.equal(self[1].title, 'Cut sheet 1 of 3: Plywood back')
+  assert.equal(self.find(c => c.kind === 'step')?.title, 'Mark and drill the boards')
+  assert.equal(new Set(self.map(c => c.id)).size, self.length)
+  // The place in a build is kept for the same boards, however the project file was saved, and for no others.
+  const { project } = planFor(need('records'), { width: 1000, height: 1100, doors: 'none' })
+  const reopened = solve(readProject(JSON.stringify(project)).intent).requested
+  assert.equal(fingerprint(reopened, 'self'), fingerprint(design, 'self'))
+  assert.notEqual(fingerprint(design, 'store'), fingerprint(design, 'self'))
+  assert.notEqual(fingerprint(solve({ ...project.intent, width: 990 }).requested, 'self'), fingerprint(design, 'self'))
+  assert.notEqual(fingerprint(solve({ ...project.intent, doors: 'hinged' }).requested, 'self'), fingerprint(design, 'self'))
+  const store = buildCards(design, buildPack(design, 'store'))
+  assert.deepEqual(
+    store.map(c => c.kind),
+    ['ready', 'store', ...design.steps.map(() => 'step'), 'finish']
+  )
+})
+
+test('every plan page is complete, links home and opens the planner on its need', () => {
+  assert.deepEqual(
+    planPages.map(p => p.slug),
+    ['bookcase-plans', 'record-shelf-plans', 'shoe-rack-plans', 'file-shelf-plans', 'pantry-shelf-plans']
+  )
+  for (const page of planPages) {
+    const html = renderPage(page)
+    assert.ok(html.includes('<link rel="canonical" href="' + SITE + '/' + page.slug + '/">'), page.slug)
+    assert.ok(html.includes('<h1>' + page.heading + '</h1>'), page.slug)
+    assert.ok(html.includes('<a class="brand" href="../" aria-label="Boardform home"'), page.slug)
+    assert.ok(html.includes('href="../#for=' + page.need.id + '"'), page.slug)
+    assert.equal(html.match(/href="\.\.\/#for=\w+&amp;w=\d+&amp;h=\d+"/g)?.length, 3, page.slug)
+    assert.equal(html.match(/<title>/g)?.length, 1)
+    assert.ok(page.description.length <= 165, page.slug + ' description is ' + page.description.length)
+    assert.doesNotMatch(html, /undefined|NaN|\[object/, page.slug)
+    // Every other plan page is one link away.
+    for (const other of planPages) if (other !== page) assert.ok(html.includes('href="../' + other.slug + '/"'), page.slug + ' → ' + other.slug)
+  }
+  // The example on the bookcase page is the plan the planner makes for the same size.
+  const books = renderPage(planPages[0])
+  assert.ok(books.includes('Room for about 160 books'))
+  assert.ok(books.includes('<td class="num">5</td><td>Adjustable shelf</td><td class="num">762 × 244</td>'))
+  assert.equal(sitemap().match(/<loc>/g)?.length, 6)
+  assert.ok(sitemap().includes('<loc>' + SITE + '/record-shelf-plans/</loc>'))
+  assert.ok(robots().includes('Sitemap: ' + SITE + '/sitemap.xml'))
+})

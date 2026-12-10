@@ -200,7 +200,7 @@ test('shelf capacity follows the board, its span and its supports', () => {
   assert.ok(Math.abs(sagLoad(400, 250, 18, ply) / sagLoad(800, 250, 18, ply) - 4) < 1e-9)
   // A wall shelf on two 20 kg brackets carries their rating less its own 2.4 kg.
   assert.deepEqual(shelfChecks(example('wall')).checks, [
-    { ids: ['S01'], span: 600, depth: 250, t: 18, capacity: 37, books: 24, ok: true, limit: 'brackets', maxSpan: undefined }
+    { ids: ['S01'], span: 600, depth: 250, t: 18, capacity: 37, full: 24, ok: true, limit: 'brackets', maxSpan: undefined }
   ])
   const bookcase = examples.find(e => e.id === 'bookcase')!.project.intent
   const strong = shelfChecks(built(bookcase))
@@ -210,7 +210,7 @@ test('shelf capacity follows the board, its span and its supports', () => {
   const chip = (width: number) => shelfChecks(built({ ...bookcase, width, material: { ...bookcase.material, name: 'Melamine chipboard' } }))
   const weak = chip(800).checks[0]
   assert.equal(weak.ok, false)
-  assert.ok(weak.maxSpan! < weak.span && weak.capacity < weak.books)
+  assert.ok(weak.maxSpan! < weak.span && weak.capacity < weak.full)
   // At that span (plus the two sides and the pin gaps) the same shelf passes.
   assert.ok(chip(weak.maxSpan! + 2 * 18).checks.every(c => c.ok))
 })

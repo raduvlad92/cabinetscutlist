@@ -5,6 +5,7 @@ import {
   Coins,
   Copy,
   Gauge,
+  Hammer,
   Link2,
   Printer,
   Recycle,
@@ -17,7 +18,8 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { BOOKS, hours, orderText, SAG, type Pack, type ShelfCheck } from '../buildpack'
+import { Brand } from '../app/Brand'
+import { hours, orderText, SAG, type Pack, type ShelfCheck, type ShelfLoad } from '../buildpack'
 import { fmt, type Design } from '../model'
 import { money, type PackPrefs } from './prefs'
 import { CutSheets, Labels } from './sheets'
@@ -40,7 +42,7 @@ const jump = (id: string) =>
     ?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
 
 /** The figures a first-timer asks about before buying a board, under the drawing. */
-export function PackCard({ pack, open }: { pack: Pack; open: () => void }) {
+export function PackCard({ pack, open, build }: { pack: Pack; open: () => void; build: () => void }) {
   const { effort, skill, load, plan } = pack
   const stats: [Icon, string, string, string][] = [
     [Clock, 'Time', 'About ' + hours(effort.minutes), effort.span + ' for a first-timer'],
@@ -55,9 +57,14 @@ export function PackCard({ pack, open }: { pack: Pack; open: () => void }) {
           <h3>Build pack</h3>
           <p>Everything around the cut list: time, tools, what each shelf holds, a cutting order for the store and a label for every board.</p>
         </div>
-        <button type="button" className="button primary" onClick={open}>
-          Open build pack <ArrowRight size={14} />
-        </button>
+        <div className="pack-card-actions">
+          <button type="button" className="button primary" onClick={open}>
+            Open build pack <ArrowRight size={14} />
+          </button>
+          <button type="button" className="button" onClick={build}>
+            <Hammer size={15} /> Start building
+          </button>
+        </div>
       </div>
       <dl className="pack-stats">
         {stats.map(([Icon, label, value, note]) => (
@@ -111,8 +118,8 @@ function Box({
   )
 }
 
-function Strength({ check }: { check: ShelfCheck }) {
-  const scale = Math.max(check.capacity, check.books) * 1.18 || 1
+function Strength({ check, load }: { check: ShelfCheck; load: ShelfLoad }) {
+  const scale = Math.max(check.capacity, check.full) * 1.18 || 1
   const ids = check.ids.length > 3 ? check.ids.slice(0, 3).join(', ') + ' +' + (check.ids.length - 3) : check.ids.join(', ')
   return (
     <li className={check.ok ? 'ok' : 'weak'}>
@@ -125,16 +132,18 @@ function Strength({ check }: { check: ShelfCheck }) {
       </div>
       <div className="strength-bar" aria-hidden="true">
         <i style={{ width: (check.capacity / scale) * 100 + '%' }} />
-        <em style={{ left: (check.books / scale) * 100 + '%' }}>books</em>
+        <em style={{ left: (check.full / scale) * 100 + '%' }}>{load.many}</em>
       </div>
       <p>
         {check.ok ? <Check size={14} /> : <TriangleAlert size={14} />}
         {check.limit === 'brackets'
-          ? 'The brackets are rated for ' + check.capacity + ' kg on top of the board. A full row of books is ' + check.books + ' kg.'
+          ? 'The brackets are rated for ' + check.capacity + ' kg on top of the board. A full row of ' + load.many + ' is ' + check.full + ' kg.'
           : check.ok
-            ? 'Carries about ' + check.capacity + ' kg, evenly spread, before it sags. A full row of books is ' + check.books + ' kg.'
-            : 'Would sag under a full row of books (' +
-              check.books +
+            ? 'Carries about ' + check.capacity + ' kg, evenly spread, before it sags. A full row of ' + load.many + ' is ' + check.full + ' kg.'
+            : 'Would sag under a full row of ' +
+              load.many +
+              ' (' +
+              check.full +
               ' kg). Keep it under ' +
               check.capacity +
               ' kg' +
@@ -152,12 +161,18 @@ type Props = {
   prefs: PackPrefs
   setPrefs: (patch: Partial<PackPrefs>) => void
   close: () => void
+  /** The logo's way back to the start screen. */
+  home: () => void
+  /** Opens the step-by-step build mode. */
+  build: () => void
+  /** What the furniture has room for, when the project says what it holds. */
+  holds: string
   print: (kind: 'labels' | 'cutting') => void
   share: () => Promise<'copied' | 'address'>
 }
 
 /** The build pack: a full-screen sheet over the editor, read from the design as it stands. */
-export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, print, share }: Props) {
+export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home, build, holds, print, share }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [copied, setCopied] = useState(false)
   const [linked, setLinked] = useState('')
@@ -197,6 +212,7 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, print
   return (
     <dialog ref={dialog} className="pack" aria-labelledby="pack-title" onClose={close}>
       <div className="pack-bar">
+        <Brand home={home} />
         <span className="pack-bar-title">Build pack</span>
         <nav className="pack-jump" aria-label="Sections of the build pack">
           {SECTIONS.map(([id, label]) => (
@@ -230,7 +246,11 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, print
                 {fresh > 0 && store ? ' once the store has made the ' + plural(plan.cuts, 'cut') : ''}:{' '}
                 {fresh > 0 && !store ? plural(plan.cuts, 'cut') + ', ' : ''}
                 {plural(screws, 'screw')} and {plural(d.parts.length, 'board')} to put together.
+                {holds ? ' Room for ' + holds + '.' : ''}
               </p>
+              <button type="button" className="button pack-build" onClick={build}>
+                <Hammer size={15} /> Build it step by step
+              </button>
             </div>
             <div className="pack-who">
               <span id="pack-who-label">Who cuts the boards?</span>
@@ -340,12 +360,12 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, print
             id="strength"
             icon={ShieldCheck}
             title="What each shelf holds"
-            note={'Against a full row of books, about ' + BOOKS + ' kg for every metre of shelf.'}
+            note={'Against a full row of ' + strength.load.many + ', about ' + strength.load.kg + ' kg for every metre of shelf.'}
           >
             {strength.checks.length ? (
               <ul className="pack-strength">
                 {strength.checks.map(check => (
-                  <Strength key={check.ids[0]} check={check} />
+                  <Strength key={check.ids[0]} check={check} load={strength.load} />
                 ))}
               </ul>
             ) : (

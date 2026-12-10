@@ -1,0 +1,251 @@
+import { expect, type Page, test } from '@playwright/test'
+
+/**
+ * The first-time builder's way through Boardform: say what it will hold, get a plan, build it one step
+ * at a time, and get home from anywhere by the logo. The smoke test at the end presses every button on
+ * the start screen.
+ */
+const app = (page: Page) => page.locator('.app')
+const start = (page: Page) => page.locator('.welcome')
+const logo = (page: Page) => page.locator('.topbar').getByRole('link', { name: 'Boardform home' })
+const create = (page: Page) => start(page).getByRole('button', { name: /Create this plan/ })
+const result = (page: Page) => start(page).locator('.sizer-result strong')
+/** Script errors and anything the page asked for that did not arrive. */
+const faults = (page: Page) => {
+  const found: string[] = []
+  page.on('pageerror', error => found.push(error.message))
+  page.on('response', response => {
+    if (response.status() >= 400) found.push(response.status() + ' ' + response.url())
+  })
+  return found
+}
+const fitsWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+
+test('say what it will hold: a record shelf sized to the room, with the records counted', async ({ page }) => {
+  const errors = faults(page)
+  await page.goto('/')
+  await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
+  await start(page)
+    .getByRole('button', { name: /^Vinyl records/ })
+    .click()
+  await expect(result(page)).toHaveText('3 levels in each of 2 bays, room for about 630 records')
+  await start(page).getByLabel('Width you have').fill('1400')
+  await expect(result(page)).toHaveText('3 levels in each of 3 bays, room for about 880 records')
+  expect(await fitsWidth(page)).toBe(true)
+  await create(page).click()
+  await expect(start(page)).toHaveCount(0)
+  await expect(page.getByLabel('Project name')).toHaveValue('Record shelf')
+  await expect(page.getByRole('status').filter({ hasText: '“Record shelf” is ready' })).toBeVisible()
+  await expect(app(page).locator('.overview')).toContainText('≈ 880 records')
+  // Three equal bays in whole millimetres: the case is made 2 mm narrower than the room.
+  await expect(app(page).getByRole('complementary', { name: 'Project controls' }).getByRole('textbox', { name: 'Overall width' })).toHaveValue('1398')
+  // The pack knows what the shelves are for.
+  await app(page).getByRole('button', { name: 'Open build pack', exact: true }).click()
+  const pack = page.getByRole('dialog')
+  await expect(pack.getByRole('heading', { name: 'Record shelf', exact: true })).toBeVisible()
+  await expect(pack.getByText(/Room for about 880 records/)).toBeVisible()
+  await expect(pack.getByText(/a full row of records/i).first()).toBeVisible()
+  await pack.getByRole('button', { name: 'Back to the design' }).click()
+  // The new plan is one step back from what was there before.
+  await app(page).getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByLabel('Project name')).not.toHaveValue('Record shelf')
+  expect(errors).toEqual([])
+})
+
+test('build mode: one step at a time, the place is kept, and the logo leads home from every screen', async ({ page }) => {
+  const errors = faults(page)
+  // The address a plan page links to opens the start screen on that need.
+  await page.goto('/#for=books')
+  await expect(start(page).getByRole('button', { name: /^Books/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(result(page)).toHaveText('6 levels, room for about 160 books')
+  expect(new URL(page.url()).hash).toBe('')
+  await create(page).click()
+  await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
+  const build = page.getByRole('dialog')
+  await expect(build.getByRole('heading', { name: 'Before you start' })).toBeVisible()
+  await expect(build.locator('.build-count')).toHaveText('0 of 9 done')
+  await expect(build.getByRole('link', { name: 'Boardform home' })).toBeVisible()
+  await build.getByRole('button', { name: 'Done, next' }).click()
+  await expect(build.getByRole('heading', { name: 'Cut sheet 1 of 3: Plywood back' })).toBeVisible()
+  await build.getByRole('button', { name: 'Done, next' }).click()
+  await expect(build.locator('.build-count')).toHaveText('2 of 9 done')
+  await expect(build.getByRole('progressbar', { name: 'Build progress' })).toHaveAttribute('aria-valuenow', '2')
+  // Any step is one tap away in the list.
+  await build
+    .getByRole('navigation', { name: 'All steps' })
+    .getByRole('button', { name: /Assemble the case/ })
+    .click()
+  await expect(build.getByRole('heading', { name: 'Assemble the case' })).toBeVisible()
+  expect(await build.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const wake = build.getByRole('button', { name: /Keep screen on|Screen stays on/ })
+  if (await wake.count()) await wake.click()
+  // Closing the page keeps the ticks: the build opens again on the first step not yet done.
+  await page.reload()
+  await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
+  await expect(build.locator('.build-count')).toHaveText('2 of 9 done')
+  await expect(build.getByRole('heading', { name: 'Cut sheet 2 of 3: Birch plywood' })).toBeVisible()
+  // Home from build mode.
+  await build.getByRole('link', { name: 'Boardform home' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
+  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  // Home from the build pack.
+  await app(page).getByRole('button', { name: 'Open build pack', exact: true }).click()
+  await page.getByRole('dialog').getByRole('link', { name: 'Boardform home' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(start(page)).toBeVisible()
+  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  await expect(start(page)).toHaveCount(0)
+  // Home from the editor, and the project is still there behind the start screen.
+  await expect(logo(page)).toBeVisible()
+  await logo(page).click()
+  await expect(start(page)).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveValue('Bookcase')
+  expect(errors).toEqual([])
+})
+
+test('a plan passed to a phone opens there in build mode, still knowing what it holds', async ({ page, context, browser, isMobile }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/')
+  await start(page)
+    .getByRole('button', { name: /^Shoes/ })
+    .click()
+  await expect(result(page)).toHaveText('5 levels, room for 15 pairs')
+  await create(page).click()
+  await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
+  const build = page.getByRole('dialog')
+  // A wide screen offers a code for the phone; a phone has no use for one.
+  const code = build.getByRole('img', { name: 'QR code that opens this plan on a phone' })
+  if (isMobile) await expect(build.locator('.phone-link')).toBeHidden()
+  else await expect(code).toBeVisible()
+  await build
+    .getByRole('navigation', { name: 'All steps' })
+    .getByRole('button', { name: /It is built/ })
+    .click()
+  await build.getByRole('button', { name: 'Copy a link to this plan' }).click()
+  await expect(build.getByText('Link copied', { exact: true })).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(/#p=z[\w-]+$/)
+  // The code carries the same link with "&build" on the end.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const bench = await phone.newPage()
+  await bench.goto(link + '&build')
+  const opened = bench.getByRole('dialog')
+  await expect(opened.getByRole('heading', { name: 'Before you start' })).toBeVisible()
+  await expect(opened.locator('.build-eyebrow')).toContainText('Shoe rack')
+  expect(new URL(bench.url()).hash).toBe('')
+  await opened.getByRole('button', { name: 'Back to the design' }).click()
+  await expect(bench.locator('.app .overview')).toContainText('15 pairs')
+  await phone.close()
+})
+
+test('smoke: every button on the start screen answers, and the logo always leads back to it', async ({ page }) => {
+  const errors = faults(page)
+  await page.goto('/')
+  await expect(logo(page)).toBeVisible()
+  // Each thing to store opens its sizes with a plan ready to create.
+  for (const [name, counted] of [
+    ['Books', 'books'],
+    ['Vinyl records', 'records'],
+    ['Shoes', 'pairs'],
+    ['Files and folders', 'files'],
+    ['Jars and tins', 'jars']
+  ]) {
+    const need = start(page).getByRole('button', { name: new RegExp('^' + name) })
+    await need.click()
+    await expect(need).toHaveAttribute('aria-pressed', 'true')
+    await expect(result(page)).toContainText(counted)
+    await expect(create(page)).toBeEnabled()
+  }
+  // Something else asks for the size of the item itself.
+  await start(page)
+    .getByRole('button', { name: /^Something else/ })
+    .click()
+  await start(page).getByLabel('Tallest item').fill('400')
+  await start(page).getByLabel('Deepest item').fill('350')
+  await expect(result(page)).toContainText('level')
+  for (const fronts of ['Hinged doors', 'Sliding doors', 'Open shelves']) {
+    const choice = start(page).getByRole('button', { name: fronts, exact: true })
+    await choice.click()
+    await expect(choice).toHaveAttribute('aria-pressed', 'true')
+    await expect(create(page)).toBeEnabled()
+  }
+  // A size nobody could build is refused, with the sizes that work.
+  await start(page).getByLabel('Width you have').fill('90')
+  await expect(create(page)).toBeDisabled()
+  await expect(start(page).getByText('300 to 2400 mm')).toBeVisible()
+  await start(page).getByLabel('Width you have').fill('900')
+  await expect(create(page)).toBeEnabled()
+  expect(await fitsWidth(page)).toBe(true)
+  // Each example opens as a project, and the logo brings the start screen back.
+  for (const [title, name] of [
+    ['Wall shelf', 'Wall shelf'],
+    ['Bookcase', 'Bookcase'],
+    ['Cabinet', 'Cabinet'],
+    ['Sliding doors', 'Sliding-door sideboard'],
+    ['Under a slope', 'Attic bookcase']
+  ]) {
+    await start(page)
+      .getByRole('button', { name: new RegExp('^' + title) })
+      .click()
+    await expect(start(page)).toHaveCount(0)
+    await expect(page.getByLabel('Project name')).toHaveValue(name)
+    await logo(page).click()
+    await expect(start(page)).toBeVisible()
+  }
+  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  await expect(start(page)).toHaveCount(0)
+  // The drawing views and the export menu answer too.
+  const views = app(page).getByRole('group', { name: 'Drawing view' })
+  for (const view of ['Front', 'Side', 'Plan', '3D']) {
+    await views.getByRole('button', { name: view, exact: true }).click()
+    await expect(views.getByRole('button', { name: view, exact: true })).toHaveAttribute('aria-pressed', 'true')
+  }
+  const exporter = app(page).getByRole('button', { name: 'Export', exact: true })
+  await exporter.click()
+  await expect(exporter).toHaveAttribute('aria-expanded', 'true')
+  await expect(app(page).getByRole('button', { name: 'Save project JSON', exact: true })).toBeVisible()
+  await exporter.click()
+  await expect(exporter).toHaveAttribute('aria-expanded', 'false')
+  // The plan pages are one link away at the foot of the page.
+  for (const plans of ['Bookcase plans', 'Record shelf plans', 'Shoe rack plans', 'File shelf plans', 'Pantry shelf plans'])
+    await expect(page.locator('.app-footer').getByRole('link', { name: plans, exact: true })).toHaveAttribute('href', /-plans\/$/)
+  expect(await fitsWidth(page)).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('the page for a mistyped address shows the way home', async ({ page }) => {
+  await page.goto('/404.html')
+  await expect(page.getByRole('heading', { name: "This page doesn't exist" })).toBeVisible()
+  await page.getByRole('link', { name: 'Boardform home' }).click()
+  await expect(app(page)).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/')
+})
+
+test('plan pages lead into the planner at the size picked, and home by the logo', async ({ page }) => {
+  test.skip(!process.env.CI && !process.env.BOARDFORM_TEST_URL, 'The plan pages are written by the build, so the dev server does not have them.')
+  const errors = faults(page)
+  await page.goto('/record-shelf-plans/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Vinyl record shelf plans, sized to your room' })).toBeVisible()
+  await expect(page.getByText('Room for about 630 records', { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Front view, 1000 mm wide and 1100 mm tall' })).toBeVisible()
+  expect(await fitsWidth(page)).toBe(true)
+  await page.getByRole('link', { name: '1400 × 1500 mm' }).click()
+  await expect(start(page).getByRole('button', { name: /^Vinyl records/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(start(page).getByLabel('Width you have')).toHaveValue('1400')
+  await expect(start(page).getByLabel('Height you have')).toHaveValue('1500')
+  await expect(result(page)).toHaveText('4 levels in each of 3 bays, room for about 1170 records')
+  expect(new URL(page.url()).hash).toBe('')
+  await page.goto('/bookcase-plans/')
+  await page.getByRole('link', { name: 'Size it to my wall' }).first().click()
+  await expect(start(page).getByRole('button', { name: /^Books/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/pantry-shelf-plans/')
+  await page.getByRole('banner').getByRole('link', { name: 'Boardform home' }).click()
+  await expect(app(page)).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/')
+  const map = await page.request.get('/sitemap.xml')
+  expect(map.ok()).toBe(true)
+  expect((await map.text()).match(/<loc>/g)).toHaveLength(6)
+  expect(await (await page.request.get('/robots.txt')).text()).toContain('Sitemap: ')
+  expect(errors).toEqual([])
+})

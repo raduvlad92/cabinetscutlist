@@ -11,6 +11,7 @@ import {
   Grid2X2,
   Layers,
   Link2,
+  Package,
   PanelTop,
   Columns2,
   Printer,
@@ -27,18 +28,21 @@ import { buildPack } from '../buildpack'
 import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
 import type { Example } from '../examples'
-import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Shelf, type Style } from '../model'
+import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Purpose, type Shelf, type Style } from '../model'
+import { capacityText, LIMITS, needFor, needs } from '../needs'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
+import { BuildMode } from '../pack/BuildMode'
 import { BuildPack, PackCard } from '../pack/BuildPack'
 import { usePackPrefs } from '../pack/prefs'
 import { PrintCutting, PrintLabels } from '../pack/sheets'
 import { cutCSV, fileSlug, readProject, readShare, saveDownload, shareHash, shopCSV } from '../project'
 import { columnOptions, solve } from '../solver'
+import { Brand } from './Brand'
 import { insertShelf, shelfStep, snapShelf } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
 import { markTyping, useProject } from './useProject'
-import { firstVisit, markWelcomeSeen, Welcome } from './Welcome'
+import { firstVisit, markWelcomeSeen, Welcome, type Plan } from './Welcome'
 
 const ControlsPane = memo(Controls)
 const OutputsPane = memo(Outputs)
@@ -75,6 +79,9 @@ export function App() {
   const [printing, setPrinting] = useState<false | 'plan' | 'labels' | 'cutting'>(false)
   const [welcome, setWelcome] = useState(firstVisit)
   const [packOpen, setPackOpen] = useState(false)
+  const [buildOpen, setBuildOpen] = useState(false)
+  const [startNeed, setStartNeed] = useState<Purpose>()
+  const [startSize, setStartSize] = useState<{ width: number; height: number }>()
   const [prefs, setPrefs] = usePackPrefs()
   const importInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
@@ -108,7 +115,13 @@ export function App() {
   const current = status === 'Current design'
   const enabled = !incomplete.length && !conditional && !proposed && !design.issues.length
   // The build pack reads a design that can be built as it stands.
-  const pack = useMemo(() => (enabled ? buildPack(design, prefs.cutting) : null), [enabled, design, prefs.cutting])
+  // A project started from what it holds is checked against that load, and says how much of it fits.
+  const need = needFor(project.purpose)
+  const pack = useMemo(
+    () => (enabled ? buildPack(design, prefs.cutting, need && need.id !== 'custom' ? { many: need.stuff, kg: need.load } : undefined) : null),
+    [enabled, design, prefs.cutting, need]
+  )
+  const holds = need && enabled ? capacityText(design, need) : ''
   const selection = (design.parts.some(p => p.id === selected) ? selected : '') || design.parts.find(p => p.role === 'Shelf')?.id || ''
   // Until a part is picked, the caption and lists name the first shelf but the drawing marks nothing, so
   // a fresh project shows no outline through its closed doors.
@@ -187,11 +200,20 @@ export function App() {
   })
   const closeWelcome = useEvent(() => {
     setWelcome(false)
+    setStartNeed(undefined)
+    setStartSize(undefined)
     markWelcomeSeen()
   })
   const openExamples = useEvent(() => {
     setWelcome(true)
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  })
+  /** The logo leads home from anywhere: back to the editor with the start screen on top. */
+  const home = useEvent(() => {
+    setPackOpen(false)
+    setBuildOpen(false)
+    setExportOpen(false)
+    openExamples()
   })
   /** Start again from an example. It is one undo step, so the previous project is never lost. */
   const start = useEvent((example: Example) => {
@@ -206,6 +228,32 @@ export function App() {
     setView('assembly')
     setTab('cuts')
     setMessage(edited ? 'Started a new project from the “' + example.title + '” example. Undo brings back your previous one.' : '')
+    closeWelcome()
+    showStage()
+  })
+  /** Start from what the furniture will hold. Like an example, it is one undo step. */
+  const create = useEvent((plan: Plan) => {
+    const edited = JSON.stringify(project) !== JSON.stringify(defaultProject)
+    replace(structuredClone(plan.project))
+    setConversion(null)
+    setSelected('')
+    setBay(0)
+    setInvalid({})
+    setOptionIndex(0)
+    setFronts('closed')
+    setView('assembly')
+    setTab('cuts')
+    const bays = plan.design.bays.length
+    setMessage(
+      '“' +
+        plan.project.name +
+        '” is ready: ' +
+        plural(plan.design.levels / Math.max(1, bays), 'level') +
+        (bays > 1 ? ' in each of ' + bays + ' bays' : '') +
+        (plan.holds ? ', room for ' + plan.holds : '') +
+        '. Change any size and the shelves refit.' +
+        (edited ? ' Undo brings back your previous project.' : '')
+    )
     closeWelcome()
     showStage()
   })
@@ -283,11 +331,22 @@ export function App() {
     window.print()
   })
   const print = useEvent(() => printAs('plan'))
-  const openPack = useEvent(() => setPackOpen(true))
+  const openPack = useEvent(() => {
+    setBuildOpen(false)
+    setPackOpen(true)
+  })
   const closePack = useEvent(() => setPackOpen(false))
+  const openBuild = useEvent(() => {
+    setPackOpen(false)
+    setBuildOpen(true)
+  })
+  const closeBuild = useEvent(() => setBuildOpen(false))
   /** Copy a link that opens this project. Without clipboard access the link goes to the address bar instead. */
+  const shareUrl = useEvent(async () => location.origin + location.pathname + '#' + (await shareHash(project)))
+  /** The same link with a note to open in build mode: what the QR code on the bench screen carries. */
+  const buildUrl = useEvent(async () => (await shareUrl()) + '&build')
   const copyLink = useEvent(async (): Promise<'copied' | 'address'> => {
-    const url = location.origin + location.pathname + '#' + (await shareHash(project))
+    const url = await shareUrl()
     try {
       await navigator.clipboard.writeText(url)
       return 'copied'
@@ -342,11 +401,33 @@ export function App() {
   useEffect(() => {
     const read = async () => {
       const hash = location.hash
+      // `#for=records` opens the start screen on that need, and `#for=records&w=1400&h=1500` on that
+      // size as well: the addresses the plan pages link to.
+      const query = new URLSearchParams(hash.startsWith('#for=') ? hash.slice(1) : '')
+      const asked = needFor(query.get('for') ?? undefined)
+      if (asked) {
+        history.replaceState(null, '', location.pathname + location.search)
+        const side = (key: string, [low, high]: readonly [number, number]) => {
+          const mm = Number(query.get(key))
+          return Number.isInteger(mm) && mm >= low && mm <= high ? mm : null
+        }
+        const width = side('w', LIMITS.width)
+        const height = side('h', LIMITS.height)
+        setStartNeed(asked.id)
+        setStartSize(width && height ? { width, height } : undefined)
+        home()
+        return
+      }
       if (!hash.startsWith('#p=')) return
       history.replaceState(null, '', location.pathname + location.search)
       try {
-        const shared = await readShare(hash)
-        if (shared) openShared(shared)
+        // A link scanned from the bench screen ends in &build and opens straight in build mode.
+        const toBuild = hash.endsWith('&build')
+        const shared = await readShare(toBuild ? hash.slice(0, -6) : hash)
+        if (shared) {
+          openShared(shared)
+          if (toBuild) setBuildOpen(true)
+        }
       } catch {
         setMessage('This link could not be opened. Ask for a new one, or for the project file (Export → Save project JSON).')
       }
@@ -354,10 +435,12 @@ export function App() {
     void read()
     window.addEventListener('hashchange', read)
     return () => window.removeEventListener('hashchange', read)
-  }, [openShared])
+  }, [openShared, home])
   // An undo behind the open pack can leave a design that cannot be built: the pack closes with it.
   useEffect(() => {
-    if (!pack) setPackOpen(false)
+    if (pack) return
+    setPackOpen(false)
+    setBuildOpen(false)
   }, [pack])
   useEffect(() => {
     const media = window.matchMedia('print')
@@ -374,20 +457,14 @@ export function App() {
     }
   }, [])
 
-  const counts = summary(design)
+  const counts = summary(design, holds)
   const caseDrawing = design.intent.form === 'case'
   const kindLabel = result.requested.intent.form === intent.form ? result.requested.label : wall ? 'Wall shelves' : 'Open bookcase'
   const notice = message || problem
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <svg className="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
-            <rect x="3.5" y="3.5" width="21" height="21" rx="2.5" />
-            <path d="M3.5 11h21M3.5 18h21M14 11v7" />
-          </svg>
-          <span>boardform</span>
-        </div>
+        <Brand home={home} />
         <div className="project-title">
           <h1 className="sr-only">{project.name || 'Untitled project'}</h1>
           <input
@@ -487,7 +564,7 @@ export function App() {
           </button>
         </div>
       )}
-      {welcome && <Welcome choose={start} close={closeWelcome} />}
+      {welcome && <Welcome choose={start} create={create} close={closeWelcome} unit={unit} need={startNeed} size={startSize} />}
       <main className="workspace">
         <ErrorBoundary label="The settings" resetKey={intent}>
           <ControlsPane
@@ -576,7 +653,7 @@ export function App() {
               </span>
             </div>
           </section>
-          <div className="overview panel" role="group" aria-label="Part summary">
+          <div className={'overview panel' + (counts.length > 3 ? ' four' : '')} role="group" aria-label="Part summary">
             {counts.map(({ icon: Icon, value, label }) => (
               <div key={label}>
                 <span className="overview-icon">
@@ -592,7 +669,7 @@ export function App() {
           <a href="#workshop" className="button mobile-list">
             Cut list and shopping <ArrowDown size={16} />
           </a>
-          {pack && <PackCard pack={pack} open={openPack} />}
+          {pack && <PackCard pack={pack} open={openPack} build={openBuild} />}
           {incomplete.length > 0 && (
             <div className="notice alert" role="status">
               <CircleAlert size={17} />
@@ -663,6 +740,7 @@ export function App() {
             unit={unit}
             print={print}
             openPack={pack ? openPack : undefined}
+            openBuild={pack ? openBuild : undefined}
           />
         </ErrorBoundary>
       </main>
@@ -675,9 +753,44 @@ export function App() {
           </a>
         </span>
         <span>Everything stays in this browser</span>
+        <nav aria-label="Plans by what they hold">
+          {needs.map(
+            n =>
+              n.page && (
+                <a key={n.id} href={'./' + n.page.slug + '/'}>
+                  {n.page.label}
+                </a>
+              )
+          )}
+        </nav>
       </footer>
       {pack && packOpen && (
-        <BuildPack design={design} name={project.name} pack={pack} prefs={prefs} setPrefs={setPrefs} close={closePack} print={printAs} share={copyLink} />
+        <BuildPack
+          design={design}
+          name={project.name}
+          pack={pack}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          close={closePack}
+          home={home}
+          build={openBuild}
+          holds={holds}
+          print={printAs}
+          share={copyLink}
+        />
+      )}
+      {pack && buildOpen && (
+        <BuildMode
+          design={design}
+          name={project.name}
+          pack={pack}
+          prefs={prefs}
+          close={closeBuild}
+          home={home}
+          openPack={openPack}
+          share={copyLink}
+          phoneLink={buildUrl}
+        />
       )}
       {enabled && printing === 'plan' && <PrintPlan design={design} name={project.name || 'Untitled project'} room={project.room} status={status} />}
       {pack && printing === 'labels' && <PrintLabels design={design} plan={pack.plan} name={project.name || 'Untitled project'} />}
@@ -686,7 +799,7 @@ export function App() {
   )
 }
 
-function summary(d: Design) {
+function summary(d: Design, holds: string) {
   if (d.intent.form === 'wall') {
     const shelves = d.parts.filter(p => p.role === 'Shelf')
     const brackets = d.hardware.filter(h => h.sku.startsWith('10928-'))
@@ -701,6 +814,7 @@ function summary(d: Design) {
     ]
   }
   return [
+    ...(holds ? [{ icon: Package, value: holds.replace(/^about /, '≈ '), label: 'Room for' }] : []),
     { icon: Layers, value: plural(d.levels, 'level'), label: 'Storage levels' },
     { icon: Grid2X2, value: plural(d.bays.length, 'bay'), label: plural(d.parts.length, 'board') },
     { icon: Box, value: plural(d.doors.length, 'leaf', 'leaves'), label: 'Door fronts' }

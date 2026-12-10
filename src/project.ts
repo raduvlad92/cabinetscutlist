@@ -21,6 +21,8 @@ const schema = z
     version: z.literal(2),
     name: z.string().max(200),
     room: z.string().max(200),
+    // Added within version 2. A purpose this version does not know reads as none.
+    purpose: z.enum(['books', 'records', 'shoes', 'files', 'pantry', 'custom']).optional().catch(undefined),
     intent: z.object({
       form: z.enum(['wall', 'case']),
       width: metric,
