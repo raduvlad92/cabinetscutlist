@@ -31,7 +31,7 @@ list
 ```
 
 - `goto /path` opens an address. `click Name` clicks the button, link or text with that name; when a full-screen page (dialog) is open it looks there first. `fill Label = value` types into a field. `press Escape` presses a key.
-- `see Text` says whether something is on screen and how big it is. `list` prints every heading, button, link and field on screen: use it whenever you do not know what to click next. `shot name` saves a screenshot to look at.
+- `see Text` says whether something is on screen and how big it is, and scrolls to it, so a `shot` on the next line shows it. `list` prints every heading, button, link and field on screen: use it whenever you do not know what to click next. `shot name` saves a screenshot to look at.
 - `back`, `reload` and `wait 500` do what they say.
 - A step that fails does not stop the walk. The end of the output lists script errors, failed requests and sideways scrolling the browser saw.
 

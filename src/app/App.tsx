@@ -850,6 +850,6 @@ function summary(d: Design, holds: string) {
     { icon: Grid2X2, value: plural(d.bays.length, 'bay'), label: plural(d.parts.length, 'board') + ' to cut' },
     d.doors.length
       ? { icon: Box, value: plural(d.doors.length, 'door'), label: d.intent.doors === 'sliding' ? 'Sliding fronts' : 'Hinged fronts' }
-      : { icon: Box, value: 'Open', label: 'No doors' }
+      : { icon: Box, value: 'Open shelves', label: 'No doors' }
   ]
 }
