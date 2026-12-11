@@ -1,4 +1,4 @@
-import { addShelf, type Design, type Intent, type Shelf } from '../model'
+import { addShelf, caseFloor, lift, round, type Base, type Design, type Intent, type Shelf } from '../model'
 import { solve } from '../solver'
 
 /** Where a new case shelf goes: the middle of the tallest opening of the case as built. */
@@ -6,13 +6,14 @@ export function insertShelf(intent: Intent, built: Design, source?: Shelf): Inte
   const next = addShelf(intent, source)
   if (intent.form !== 'case') return next
   const t = intent.material.thickness
+  const floor = caseFloor(intent)
   // The built height: under a ceiling the case may be lower than the height asked for.
   const top = Math.min(intent.height, built.height || intent.height) - t
   const levels = [
-    t,
+    floor,
     ...intent.shelves
       .map(s => s.y)
-      .filter(y => y > t && y < top)
+      .filter(y => y > floor && y < top)
       .sort((a, b) => a - b),
     top
   ]
@@ -24,11 +25,11 @@ export function insertShelf(intent: Intent, built: Design, source?: Shelf): Inte
 
 /** Every shelf at an equal pitch between the base and the top of the case as built. */
 export function spaceEvenly(intent: Intent, built: Design): Partial<Intent> {
-  const t = intent.material.thickness
+  const floor = caseFloor(intent)
   const height = Math.min(intent.height, built.height || intent.height)
   const order = [...intent.shelves].sort((a, b) => a.y - b.y)
-  const pitch = (height - t) / (order.length + 1)
-  const ys = new Map(order.map((s, n) => [s.id, Math.round(t + pitch * (n + 1))]))
+  const pitch = (height - floor) / (order.length + 1)
+  const ys = new Map(order.map((s, n) => [s.id, Math.round(floor + pitch * (n + 1))]))
   return {
     mode: 'manual',
     shelves: intent.shelves.map(s => ({ ...s, y: ys.get(s.id)! })),
@@ -36,11 +37,31 @@ export function spaceEvenly(intent: Intent, built: Design): Partial<Intent> {
   }
 }
 
+/**
+ * A case set on a new base. Shelves placed by hand go up or down with the case, so every level keeps its
+ * height and only the top one gives up what the base takes; the overall height stays as measured.
+ */
+export function standOn(intent: Intent, base: Base): Partial<Intent> {
+  const shift = lift({ ...intent, base }) - lift(intent)
+  if (!shift) return { base }
+  const move = (y: number) => round(y + shift)
+  return {
+    base,
+    shelves: intent.shelves.map(s => ({ ...s, y: move(s.y) })),
+    bayRules: Object.fromEntries(
+      Object.entries(intent.bayRules).map(([n, rule]) => [
+        n,
+        rule.positions ? { ...rule, positions: Object.fromEntries(Object.entries(rule.positions).map(([id, y]) => [id, move(y)])) } : rule
+      ])
+    )
+  }
+}
+
 /** A shelf elevation snapped to the pin grid, where the shelf sits on pins. */
 export function snapShelf(intent: Intent, shelf: Shelf, y: number): number {
-  const t = intent.material.thickness
+  const floor = caseFloor(intent)
   const grid = intent.rules.grid
-  return intent.form === 'case' && grid > 0 && !shelf.fixed ? Math.round(t + grid * Math.round((y - t) / grid)) : Math.round(y)
+  return intent.form === 'case' && grid > 0 && !shelf.fixed ? Math.round(floor + grid * Math.round((y - floor) / grid)) : Math.round(y)
 }
 
 /** One arrow-key step for a shelf: a millimetre (ten with Shift), or one pitch where a pin grid applies. */

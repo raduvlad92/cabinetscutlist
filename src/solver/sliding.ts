@@ -5,7 +5,7 @@ import { box, EPS, overlap } from './shared'
 
 /** Sliding leaves in pairs, on one track run across the case or one run per bay, with their kits. */
 export function slidingFronts(build: Build, { bays, frontBays }: Frame): void {
-  const { i, p, d, m, r, t, W, H, clearW, clearH, panelMass, issue, suggest, add, hw, down, up } = build
+  const { i, p, d, m, r, t, W, H, lift, floor, clearW, clearH, panelMass, issue, suggest, add, hw, down, up } = build
   const slide = p.slide
   const trackAxis = slide.axisOffset + (slide.axesFollowThickness ? t : 0)
   const lanePitch = slide.lanePitch + (slide.axesFollowThickness ? t : 0)
@@ -53,10 +53,10 @@ export function slidingFronts(build: Build, { bays, frontBays }: Frame): void {
         )
         if (mass > slide.maxMass) {
           const maxH = ((slide.maxMass - slide.fittingMass) * 1e9) / (Math.max(1, leafW) * t * m.density)
-          suggest({ height: down(maxH + 2 * t + slide.drop) }, 'height')
+          suggest({ height: down(lift + maxH + 2 * t + slide.drop) }, 'height')
           if (i.scope === 'all') suggest({ bays: Math.max(2, bays + 1), slidingMount: 'partitioned' }, 'bays')
         }
-        if (leafH < 160) suggest({ height: up(160 + slide.drop + 2 * t) }, 'height')
+        if (leafH < 160) suggest({ height: up(lift + 160 + slide.drop + 2 * t) }, 'height')
         if (leafW < slide.minLeafWidth || travel < 60) {
           const required = Math.max(2 * slide.minLeafWidth + 2 * slide.end - slide.overlap, 120 + 2 * slide.end + slide.overlap + 2 * slide.stop)
           suggest({ width: up(continuous ? required + 2 * t : bays * (required + t) + t) }, 'width')
@@ -84,7 +84,7 @@ export function slidingFronts(build: Build, { bays, frontBays }: Frame): void {
       d.runs.push({ id: number, x: run.x, width: run.width, length, access: travel, openLeft: round(travel), openRight: round(-travel), ids })
       ids.forEach((leaf, n) => {
         const x = round(run.x + (n ? run.width - slide.end - leafW : slide.end))
-        const y = t + slide.drop / 2
+        const y = floor + slide.drop / 2
         add(leaf, 'Door', 'Sliding leaf ' + (n + 1), box(x, y, n * lanePitch, leafW, leafH, t), leafH, leafW, {
           bay: run.bays.length === 1 ? run.bays[0].id : null,
           drilling:
@@ -105,7 +105,7 @@ export function slidingFronts(build: Build, { bays, frontBays }: Frame): void {
             item.sku === 'SL-PROFILE'
               ? 'Cut to ' + fmt(length) + ' mm. ' + (n < 3 ? 'Lower' : 'Upper') + ' profile, axis ' + fmt(axis) + ' mm from front.'
               : undefined
-          const geometry = item.sku === 'SL-PROFILE' ? box(run.x, n < 3 ? t : H - t - 6, axis - 8, length, 6, 16) : undefined
+          const geometry = item.sku === 'SL-PROFILE' ? box(run.x, n < 3 ? floor : H - t - 6, axis - 8, length, 6, 16) : undefined
           hw(id + '-' + item.sku + '-' + n, item.sku, ids, { suppliedBy: n <= item.count ? id + '-KIT' : undefined, note, box: geometry })
         }
       }

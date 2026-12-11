@@ -251,6 +251,9 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .shelf-actions .button:not(.add-button) {min-height:36px;margin-top:9px}
 .doors-tabs {width:100%}
 .doors-tabs button {flex:1;padding-inline:4px}
+.base-group > .segmented {width:100%}
+.base-group > .segmented button {flex:1;text-transform:none}
+.base-group > .field-grid {margin-top:10px}
 .ceiling-group > .segmented {margin-top:10px;width:100%}
 .ceiling-group > .segmented button {flex:1;text-transform:none}
 .ceiling-group > .field-grid,.ceiling-group > .hint + .number-field {margin-top:10px}

@@ -1,6 +1,6 @@
 import { profiles, type Profiles } from '../catalogue'
 import { ceilingValid, roof, type Roof } from '../ceiling'
-import { fmt, round, type Intent } from '../model'
+import { caseFloor, fmt, round, type Intent } from '../model'
 import { EPS, MAX_BAYS } from './shared'
 
 /** Depth of level top a front needs: sliding tracks mount to a flat underside. */
@@ -26,7 +26,7 @@ export function autoBays(i: Intent, p: Profiles = profiles): { count: number; re
   const { material: m, rules: r, space } = i
   const t = m.thickness
   const clearW = i.width - 2 * t
-  const clearH = caseCover(i, p).clearTop - t
+  const clearH = caseCover(i, p).clearTop - caseFloor(i)
   const front = i.doors !== 'none' && i.scope === 'all'
   const mass = (w: number, h: number, fittings: number) => (w * h * t * m.density) / 1e9 + fittings
   const checks: { reason: (n: number) => string; ok: (bay: number, n: number) => boolean }[] = [

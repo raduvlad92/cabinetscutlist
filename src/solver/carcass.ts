@@ -28,15 +28,16 @@ export const jointZ = (from: number, to: number) => {
 
 /** Check the case against its limits and settle the bay count, which may be chosen automatically. */
 function caseLimits(build: Build): number {
-  const { input, i, p, lostScope, d, m, t, space, W, H, D, cover, clearW, bodyD, issue, suggest, bound } = build
+  const { input, i, p, lostScope, d, m, t, space, W, H, D, lift, floor, cover, clearW, bodyD, issue, suggest, bound } = build
   bound('width', W, 2 * t + 80, space.width || Infinity, 'Case')
-  if (cover.sloped && H < 2 * t + 80) issue('Case', H, 2 * t + 80, 'The sloped ceiling leaves too little height at the front of the case.', 'height')
-  else bound('height', H, 2 * t + 80, space.height || Infinity, 'Case')
-  if (cover.sloped && cover.under(bodyD) < t + 40)
+  if (cover.sloped && H < lift + 2 * t + 80)
+    issue('Case', H, lift + 2 * t + 80, 'The sloped ceiling leaves too little height at the front of the case.', 'height')
+  else bound('height', H, lift + 2 * t + 80, space.height || Infinity, 'Case')
+  if (cover.sloped && cover.under(bodyD) < floor + 40)
     issue(
       'Case back',
       round(cover.top(bodyD)),
-      round(2 * t + 40 + cover.rise - t),
+      round(lift + 2 * t + 40 + cover.rise - t),
       'The ceiling is too low at the wall for the base and the sloped top. Measure the ceiling again or make the case shallower.',
       'depth'
     )
@@ -90,7 +91,7 @@ function caseLimits(build: Build): number {
 }
 
 /** Sides, top panels and base with their joints; under a slope the sides and the top follow it. */
-function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
+function shell({ i, d, t, W, H, lift, cover, clearW, bodyD, add, hw }: Build) {
   const sloped = cover.sloped
   const backTop = sloped ? tenth(cover.top(bodyD)) : H
   const slopeNote = sloped
@@ -105,16 +106,16 @@ function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
       '° slope.'
     : undefined
   const sideShape: Part['shape'] = sloped
-    ? { axis: 'x', profile: [[0, 0], [bodyD, 0], [bodyD, backTop], ...(cover.kink > 0 ? [[cover.kink, H] as [number, number]] : []), [0, H]] }
+    ? { axis: 'x', profile: [[0, lift], [bodyD, lift], [bodyD, backTop], ...(cover.kink > 0 ? [[cover.kink, H] as [number, number]] : []), [0, H]] }
     : undefined
   // Top panels with the depth they cover. Under a slope a level strip (if any) is followed by a sloped panel.
   const tops: { id: string; from: number; to: number; y: (z: number) => number }[] = []
-  add('F-L', 'Side', 'Left side', box(0, 0, 0, t, H, bodyD), H, bodyD, {
+  add('F-L', 'Side', 'Left side', box(0, lift, 0, t, H - lift, bodyD), H - lift, bodyD, {
     shape: sideShape,
     cut: slopeNote,
     drilling: 'Outside face: top and base joints, see the joint list for positions.'
   })
-  add('F-R', 'Side', 'Right side', box(W - t, 0, 0, t, H, bodyD), H, bodyD, {
+  add('F-R', 'Side', 'Right side', box(W - t, lift, 0, t, H - lift, bodyD), H - lift, bodyD, {
     shape: sideShape,
     cut: slopeNote,
     drilling: 'Outside face: top and base joints, see the joint list for positions.'
@@ -146,11 +147,11 @@ function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
     })
     tops.push({ id, from, to: bodyD, y: z => cover.top(z) - cover.rise / 2 })
   }
-  add('F-B', 'Base', 'Base', box(t, 0, 0, clearW, t, bodyD), clearW, bodyD, {
+  add('F-B', 'Base', 'Base', box(t, lift, 0, clearW, t, bodyD), clearW, bodyD, {
     drilling: 'Centre edge pilot at both ends; transfer paired joint positions from sides.'
   })
   const topAt = (z: number) => tops.find(top => z <= top.to + EPS) ?? tops.at(-1)!
-  for (const panel of [...tops, { id: 'F-B', from: 0, to: bodyD, y: () => t / 2 }]) {
+  for (const panel of [...tops, { id: 'F-B', from: 0, to: bodyD, y: () => lift + t / 2 }]) {
     const positions = jointZ(panel.from, panel.to)
     for (const side of ['F-L', 'F-R']) {
       positions.forEach((z, n) =>
@@ -160,7 +161,11 @@ function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
         })
       )
       d.parts.find(part => part.id === side)!.drilling +=
-        ' ' + panel.id + ': joint centres ' + positions.map(z => fmt(round(z)) + ' mm from front at ' + fmt(round(panel.y(z))) + ' mm up').join(' and ') + '.'
+        ' ' +
+        panel.id +
+        ': joint centres ' +
+        positions.map(z => fmt(round(z)) + ' mm from front at ' + fmt(round(panel.y(z) - lift)) + ' mm up').join(' and ') +
+        '.'
     }
   }
   return { tops, topAt }
@@ -168,12 +173,12 @@ function shell({ i, d, t, W, H, cover, clearW, bodyD, add, hw }: Build) {
 
 /** The applied back, in panels when it is larger than a sheet; without a back, a note on the rear rails. */
 function appliedBack(build: Build, bays: number, bayWidth: number, tops: Top[]) {
-  const { i, d, m, r, t, W, H, D, cover, bodyD, add, many } = build
+  const { i, d, m, r, t, W, H, D, lift, cover, bodyD, add, many } = build
   const sloped = cover.sloped
   if (i.back) {
     // The back sits behind the case, where the ceiling is lowest: it never stands above the ceiling at the wall.
     const underCeiling = i.ceiling.slope === 'back' ? Math.floor(ceilingAt(i.ceiling, 0) - i.ceiling.gap) : Infinity
-    const backH = Math.min(H, sloped ? round(cover.top(D)) : H, underCeiling)
+    const backH = round(Math.min(H, sloped ? round(cover.top(D)) : H, underCeiling) - lift)
     // Thin back stock may be turned on the sheet. A back larger than a sheet both ways is made in
     // panels that meet on the centre line of a divider.
     const sheetL = m.stockLength - 2 * m.trim,
@@ -197,7 +202,7 @@ function appliedBack(build: Build, bays: number, bayWidth: number, tops: Top[]) 
         id,
         'Back',
         joints.length ? 'Applied back, panel ' + (n + 1) : 'Applied back',
-        box(edges[n], 0, bodyD, x1 - edges[n], backH, m.back),
+        box(edges[n], lift, bodyD, x1 - edges[n], backH, m.back),
         backH,
         round(x1 - edges[n]),
         {
@@ -216,9 +221,135 @@ function appliedBack(build: Build, bays: number, bayWidth: number, tops: Top[]) 
   } else if (r.brace === 'rail') d.notes.push('Rear rails brace the open back and occupy ' + fmt(t) + ' mm of depth in the upper ' + recipe.railHeight + ' mm.')
 }
 
+/** Heights a plinth or a set of legs can sensibly have, mm. */
+export const BASE_HEIGHT = { min: 50, max: 250 }
+/** Leg footprint and how far a leg stands in from the board edges around it, mm. */
+const LEG = { size: 40, inset: 5 }
+/** A plinth stops this far short of the case back, so a wall that is not flat at the floor does not push the case out. */
+const BACK_CLEAR = 13
+
+/**
+ * What the case stands on. A plinth is a ladder frame of board strips: a front rail set back for toes, a back
+ * rail, and a cross rail under each side and divider, so every upright bears straight down onto it. It is
+ * levelled on the floor with shims before the case goes on. Legs stand under the base panel at each side and
+ * divider, front and back, and a kick board clips to the front ones.
+ */
+function standing(build: Build): void {
+  const { i, d, t, W, D, lift, clearW, bodyD, issue, add, hw, many } = build
+  const base = i.base
+  if (base.kind === 'floor') return
+  const name = base.kind === 'plinth' ? 'Plinth' : 'Legs'
+  const setback = base.setback
+  if (lift < BASE_HEIGHT.min || lift > BASE_HEIGHT.max)
+    issue(
+      name,
+      lift,
+      BASE_HEIGHT.min + '–' + BASE_HEIGHT.max,
+      base.kind === 'plinth' ? 'Make the plinth between 50 and 250 mm tall.' : 'Cabinet legs come between 50 and 250 mm tall.'
+    )
+  // Room behind the front rail or kick board: cross rails need some length, legs their footprint front and back.
+  const room = base.kind === 'plinth' ? D - BACK_CLEAR - 2 * t - 50 : bodyD - t - 2 * (LEG.size + LEG.inset) - 10
+  if (setback < 0 || setback > room) {
+    issue(
+      name,
+      setback,
+      '0–' + fmt(Math.max(0, Math.floor(room))),
+      'Set the ' + (base.kind === 'plinth' ? 'front rail' : 'kick board') + ' back less, or make the case deeper.'
+    )
+    return
+  }
+  if (lift <= 0) return
+  // One support line under each side and divider, from left to right.
+  const lines = [{ x: 0 }, ...d.parts.filter(p => p.role === 'Divider').map(p => ({ x: p.box.x })), { x: W - t }]
+  const centres = lines.map(line => round(line.x + t / 2))
+  const basePanel = d.parts.find(p => p.id === 'F-B')!
+  if (base.kind === 'plinth') {
+    const back = round(D - BACK_CLEAR - t)
+    const length = round(back - setback - t)
+    const pilots =
+      'at ' + fmt(round(lift / 3)) + ' and ' + fmt(round((2 * lift) / 3)) + ' mm up, centres ' + centres.map(fmt).join(', ') + ' mm from the left end'
+    add('P-F', 'Plinth', 'Plinth front rail', box(0, 0, setback, W, lift, t), W, lift, {
+      grain: 'Along length',
+      drilling: 'Two confirmat pilots into each cross rail ' + pilots + '. Countersink the heads: caps hide them on the front.'
+    })
+    add('P-K', 'Plinth', 'Plinth back rail', box(0, 0, back, W, lift, t), W, lift, {
+      grain: 'Along length',
+      drilling: 'Two confirmat pilots into each cross rail ' + pilots + '.'
+    })
+    lines.forEach((line, n) => {
+      const id = 'P-' + (n + 1)
+      add(id, 'Plinth', 'Plinth cross rail', box(line.x, 0, setback + t, t, lift, length), length, lift, {
+        grain: 'Along length',
+        drilling: 'Centre edge pilot at both ends; transfer the positions from the front and back rails.'
+      })
+      for (const rail of ['P-F', 'P-K']) many(id + '-' + rail, 'CASE-SCREW', [rail, id], 2, { assemblyOnly: true })
+      many(id + '-SHIM', 'SHIM', [id], 2)
+    })
+    // The case is screwed down through its base panel into the front and back rails.
+    const per = Math.max(2, Math.ceil(clearW / 300))
+    const xs = Array.from({ length: per }, (_, k) => round(((k + 0.5) * clearW) / per))
+    for (const rail of ['P-F', 'P-K']) many('F-B-' + rail, 'BASE-SCREW', ['F-B', rail], per)
+    basePanel.drilling +=
+      ' Plinth: Ø4 clearance holes, ' +
+      fmt(round(setback + t / 2)) +
+      ' and ' +
+      fmt(round(back + t / 2)) +
+      ' mm from the front, at ' +
+      xs.map(fmt).join(', ') +
+      ' mm from the left end, to screw down into the front and back rails.'
+    return
+  }
+  // Legs: just behind the kick board and just in front of the back edge, under each side and divider.
+  const zs = [round(setback + t + LEG.inset), round(bodyD - LEG.inset - LEG.size)]
+  const legX = lines.map((line, n) => (n === 0 ? t + LEG.inset : n === lines.length - 1 ? W - t - LEG.inset - LEG.size : line.x + t / 2 - LEG.size / 2))
+  add('P-F', 'Plinth', 'Kick board', box(0, 0, setback, W, lift, t), W, lift, {
+    grain: 'Along length',
+    drilling: 'Back face: a clip plate for each front leg, centres ' + legX.map(x => fmt(round(x + LEG.size / 2))).join(', ') + ' mm from the left end.'
+  })
+  legX.forEach((x, n) =>
+    zs.forEach((z, k) => {
+      const id = 'LEG-' + (n + 1) + (k ? 'K' : 'F')
+      hw(id, 'LEG', ['F-B'], { box: box(x, 0, z, LEG.size, lift, LEG.size) })
+      many(id + '-SC', 'BOARD-SCREW', ['F-B'], 4, { note: 'Leg plate screws' })
+      if (!k) hw(id + '-CLIP', 'PLINTH-CLIP', ['P-F'])
+    })
+  )
+  basePanel.drilling +=
+    ' Underside: leg plates centred ' +
+    legX.map(x => fmt(round(x + LEG.size / 2 - t))).join(', ') +
+    ' mm from the left end, ' +
+    zs.map(z => fmt(round(z + LEG.size / 2))).join(' and ') +
+    ' mm from the front.'
+}
+
+/**
+ * A case is put together lying on its back and then stood up, which sweeps its diagonal through the room.
+ * Where the room height is known and the case would catch the ceiling, say so, and how tall a plinth would
+ * let it stand up (the case is then shorter, and the plinth goes in first).
+ */
+function headroom({ i, d, H, D, lift, space }: Build): void {
+  const c = i.ceiling
+  const room = space.height > 0 ? space.height : c.slope === 'back' && c.beyond === 'level' && ceilingValid(c) ? c.height : 0
+  if (!room) return
+  const clear = room - 10
+  const sweep = Math.hypot(H - lift, D)
+  if (sweep < clear) return
+  const plinth = D < clear ? Math.ceil(H - Math.sqrt(clear ** 2 - D ** 2)) : Infinity
+  d.notes.push(
+    'Too tall to stand up from its back: the case is ' +
+      fmt(Math.ceil(sweep)) +
+      ' mm corner to corner and the room ' +
+      fmt(room) +
+      ' mm high. Assemble it standing where it goes' +
+      (plinth <= BASE_HEIGHT.max && plinth > lift
+        ? ', or stand it on a plinth at least ' + fmt(Math.max(BASE_HEIGHT.min, plinth)) + ' mm tall: the case itself is then short enough to tip up.'
+        : '.')
+  )
+}
+
 /** Sides, tops, base, back or rear rails, dividers and bays. Null when no case can be built at all. */
 export function carcass(build: Build): Frame | null {
-  const { i, d, r, t, W, H, cover, clearW, clearH, bodyD, wallSku } = build
+  const { i, d, r, t, W, H, floor, cover, clearW, clearH, bodyD, wallSku } = build
   const { issue, suggest, add, hw, many, down, up } = build
   const sloped = cover.sloped
   const bays = caseLimits(build)
@@ -249,7 +380,7 @@ export function carcass(build: Build): Frame | null {
   }
   for (let n = 1; n < bays; n++) {
     const id = 'D' + n
-    add(id, 'Divider', 'Divider ' + n, box(t + n * bayWidth + (n - 1) * t, t, 0, t, clearH, bodyD), clearH, bodyD, {
+    add(id, 'Divider', 'Divider ' + n, box(t + n * bayWidth + (n - 1) * t, floor, 0, t, clearH, bodyD), clearH, bodyD, {
       drilling: 'Centre edge pilot at top and bottom; transfer paired fixing positions from case panels.'
     })
   }
@@ -275,7 +406,7 @@ export function carcass(build: Build): Frame | null {
       many(id + '-JOINT', 'CASE-SCREW', [id, n ? 'D' + n : 'F-L', n === bays - 1 ? 'F-R' : 'D' + (n + 1)], 4)
     }
   }
-  if (!i.back && r.brace === 'rail' && railTop - recipe.railHeight < t + 40)
+  if (!i.back && r.brace === 'rail' && railTop - recipe.railHeight < floor + 40)
     issue(
       'Rear brace rail',
       round(railTop - t),
@@ -283,13 +414,15 @@ export function carcass(build: Build): Frame | null {
       'The ceiling is too low at the back for a rear rail. Fit the applied back instead.',
       'height'
     )
+  standing(build)
+  headroom(build)
   const frontBays = d.bays.filter(b => i.scope === 'all' || i.scope === b.id)
   return { bays, frontBays, railTop, topAt }
 }
 
 /** Set dividers back behind a continuous sliding run, shape them to a sloped top and joint them in. */
 export function fitDividers(build: Build, { topAt }: Frame): void {
-  const { i, d, m, t, H, cover, clearTop, clearW, bodyD, slideSetback, hw } = build
+  const { i, d, m, t, H, lift, floor, cover, clearTop, clearW, bodyD, slideSetback, hw } = build
   const sloped = cover.sloped
   const continuousRun = d.runs.find(run => i.scope === 'all' && d.bays.length > 1 && run.width === clearW)
   if (continuousRun)
@@ -309,31 +442,37 @@ export function fitDividers(build: Build, { topAt }: Frame): void {
       const profile: [number, number][] =
         cover.kink > 0 && cover.meet > z0
           ? [
-              [z0, t],
-              [z1, t],
+              [z0, floor],
+              [z1, floor],
               [z1, u(z1)],
               [cover.meet, round(H - t)],
               [z0, round(H - t)]
             ]
           : [
-              [z0, t],
-              [z1, t],
+              [z0, floor],
+              [z1, floor],
               [z1, u(z1)],
               [z0, u(z0)]
             ]
       const high = Math.max(...profile.map(v => v[1]))
       divider.shape = { axis: 'x', profile }
-      divider.box.h = round(high - t)
+      divider.box.h = round(high - floor)
       divider.a = divider.box.h
       divider.blankA = divider.box.h
       divider.cut =
-        'Angled top edge: ' + fmt(round(high - t)) + ' mm at the front, ' + fmt(round(u(z1) - t)) + ' mm at the back; ' + fmt(i.ceiling.angle) + '° slope.'
+        'Angled top edge: ' +
+        fmt(round(high - floor)) +
+        ' mm at the front, ' +
+        fmt(round(u(z1) - floor)) +
+        ' mm at the back; ' +
+        fmt(i.ceiling.angle) +
+        '° slope.'
     }
     const positions = jointZ(z0, z1)
     divider.drilling += ' Pilot axes ' + positions.map(n => fmt(n - divider.box.z)).join(', ') + ' mm from divider front edge.'
     for (const panel of ['F-T', 'F-B']) {
       positions.forEach((z, n) => {
-        const end = panel === 'F-T' ? topAt(z) : { id: 'F-B', y: () => -1.5 }
+        const end = panel === 'F-T' ? topAt(z) : { id: 'F-B', y: () => lift - 1.5 }
         d.parts.find(part => part.id === end.id)!.drilling +=
           ' ' +
           divider.id +
@@ -345,7 +484,7 @@ export function fitDividers(build: Build, { topAt }: Frame): void {
           fmt(z) +
           ' mm from front.'
         hw(divider.id + '-' + panel + '-' + (n + 1), 'CASE-SCREW', [divider.id, end.id], {
-          box: box(divider.box.x + t / 2 - 3, panel === 'F-T' ? (sloped ? cover.top(z) : H) : -3, z - 3, 6, 3, 6),
+          box: box(divider.box.x + t / 2 - 3, panel === 'F-T' ? (sloped ? cover.top(z) : H) : lift - 3, z - 3, 6, 3, 6),
           assemblyOnly: true
         })
       })

@@ -6,7 +6,7 @@ import { box, EPS, MAX_LEVELS, tenth } from './shared'
 
 /** Shelves and clear openings in each bay, from manual positions, a target count or the levels that fit. */
 export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): void {
-  const { i, p, d, r, t, H, D, cover, clearTop, clearH, bodyD, slideSetback } = build
+  const { i, p, d, r, t, H, D, lift, floor: base, cover, clearTop, clearH, bodyD, slideSetback } = build
   const { issue, suggest, add, hw, many, up } = build
   const sloped = cover.sloped
   const hinge = p.hinge
@@ -41,7 +41,7 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
         else suggest({ bayRules: { ...i.bayRules, [n]: { ...config, levels: max } } }, 'levels')
       }
       const want = mode === 'auto' ? 1 : Math.max(1, Math.ceil(levels))
-      const required = (want - 1) * pitch + minOpening + 2 * t
+      const required = lift + (want - 1) * pitch + minOpening + 2 * t
       suggest({ height: up(Math.max(H, required)) }, 'height')
     }
     const count = Math.min(MAX_LEVELS, Math.max(0, Math.floor(mode === 'auto' ? max - 1 : levels - 1)))
@@ -56,7 +56,7 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
             const latest = clearH - minOpening - (count - index - 1) * pitch
             const offset = r.grid ? Math.max(previousY + pitch, Math.floor((Math.min(delta, latest) + EPS) / r.grid) * r.grid) : delta
             previousY = offset
-            const y = t + offset
+            const y = base + offset
             return s ? { ...s, y: round(y) } : { id: 'AUTO' + (index + 1), width: 0, depth: 0, y: round(y), fixed: false, reuse: false }
           })
     if (mode !== 'manual' && i.shelves.some(s => s.reuse))
@@ -72,7 +72,7 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
       return round(under < full - EPS ? Math.floor(under + EPS) : full)
     }
     bay.shelfDepth = round(bodyD - front)
-    let floor = t
+    let floor = base
     const appendOpening = (ceiling: number, id: string) => {
       const height = round(ceiling - floor)
       const depth = clippedDepth(floor, ceiling, floor + minOpening)
@@ -98,7 +98,7 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
         suggest({ depth: up(D + s.cutDepth - maxDepth) }, 'depth')
       }
       if (mode === 'manual' && r.grid && !s.fixed && !s.reuse) {
-        const gridY = round(t + r.grid * Math.round((s.y - t) / r.grid))
+        const gridY = round(base + r.grid * Math.round((s.y - base) / r.grid))
         if (Math.abs(gridY - s.y) > EPS) {
           issue(id, s.y, gridY, 'Adjustable shelf elevation does not match the pin grid.', 'levels')
           if (gridY - shelfT >= floor && gridY <= clearTop)
@@ -176,7 +176,9 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
             ' ' +
             id +
             ': ' +
-            (fixed ? 'set angle top flush with underside ' + fmt(underside) + ' mm up' : 'Ø5 × 8 pin centres ' + fmt(underside - 2.5) + ' mm up') +
+            (fixed
+              ? 'set angle top flush with underside ' + fmt(underside - lift) + ' mm up'
+              : 'Ø5 × 8 pin centres ' + fmt(underside - lift - 2.5) + ' mm up') +
             ', ' +
             holeZ.map(fmt).join(', ') +
             ' mm from case front on bay ' +
