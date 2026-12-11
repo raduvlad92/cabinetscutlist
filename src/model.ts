@@ -9,6 +9,14 @@ export type Mode = 'manual' | 'target' | 'auto'
  * room; with 'rising' the slope carries on upward. Furniture stays `gap` mm below the ceiling.
  */
 export type Ceiling = { slope: 'none' | 'back'; height: number; from: number; angle: number; gap: number; beyond: 'level' | 'rising' }
+/**
+ * What a case stands on. 'floor': its base panel on the floor. 'plinth': a separate frame of board strips,
+ * levelled on the floor with shims before the case goes on, so the case stands level and square whatever the
+ * floor does. 'feet': adjustable legs under the base panel, turned to level the case, behind a kick board.
+ * `height` is from the floor to the underside of the case; the plinth front rail or the kick board stands
+ * `setback` mm behind the case front, which leaves room for toes.
+ */
+export type Base = { kind: 'floor' | 'plinth' | 'feet'; height: number; setback: number }
 export type Shelf = {
   id: string
   width: number
@@ -45,6 +53,7 @@ export type Intent = {
   priority: Priority
   space: { width: number; height: number; depth: number; swing: number }
   ceiling: Ceiling
+  base: Base
   material: {
     name: string
     thickness: number
@@ -77,7 +86,7 @@ export type Intent = {
 /** What the furniture was sized to hold, when it was started from a need rather than from dimensions. */
 export type Purpose = 'books' | 'records' | 'shoes' | 'files' | 'pantry' | 'custom'
 export type Project = { version: 2; name: string; room: string; purpose?: Purpose; intent: Intent }
-export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door'
+export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door' | 'Plinth'
 export type Box = { x: number; y: number; z: number; w: number; h: number; d: number }
 /**
  * A panel that is not a plain rectangle, as a convex outline extruded through its thickness. With
@@ -187,6 +196,7 @@ export const defaultIntent: Intent = {
   priority: 'dimensions',
   space: { width: 0, height: 0, depth: 0, swing: 0 },
   ceiling: { slope: 'none', height: 2400, from: 600, angle: 45, gap: 10, beyond: 'level' },
+  base: { kind: 'floor', height: 100, setback: 25 },
   material: { name: 'Birch plywood', thickness: 18, back: 6, density: 680, stockLength: 2440, stockWidth: 1220, grain: true, edge: 0, kerf: 3, trim: 5 },
   rules: {
     span: 850,
@@ -210,6 +220,15 @@ export const round = (n: number) => Math.round(n * 1000) / 1000
 // One formatter for the whole app: building an Intl.NumberFormat per call dominated solver time.
 const numberFormat = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 3, useGrouping: false })
 export const fmt = (n: number) => numberFormat.format(n)
+/**
+ * How far the plinth front rail or kick board stands back from the case front, by kind: a furniture plinth is
+ * recessed about an inch, a kick board on kitchen-style legs about 45 mm. Planning values, editable.
+ */
+export const SETBACK: Record<Base['kind'], number> = { floor: 25, plinth: 25, feet: 45 }
+/** How far a case stands off the floor: the height of its plinth or legs, 0 on the floor and for wall shelves. */
+export const lift = (i: Intent) => (i.form === 'case' && i.base.kind !== 'floor' ? i.base.height : 0)
+/** Top face of the case's base panel, above the floor: where the lowest storage level starts. */
+export const caseFloor = (i: Intent) => lift(i) + i.material.thickness
 export const nextShelfId = (n: number) => 'S' + String(n).padStart(2, '0')
 export const parseLength = (value: string, unit: 'mm' | 'cm' = 'mm') => {
   const match = value.trim().match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(mm|cm)?$/i)

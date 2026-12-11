@@ -18,7 +18,8 @@ export function conversionDiff(before: Design, after: Design) {
     Back: ['back', 'backs'],
     'Brace rail': ['rear brace rail', 'rear brace rails'],
     Door: ['door leaf', 'door leaves'],
-    Shelf: ['shelf', 'shelves']
+    Shelf: ['shelf', 'shelves'],
+    Plinth: ['plinth board', 'plinth boards']
   }
   const count = (d: Design, test: (sku: string) => boolean) => d.hardware.filter(h => test(h.sku)).length
   const supports = [

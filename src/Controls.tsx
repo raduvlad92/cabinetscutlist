@@ -5,6 +5,8 @@ import {
   fmt,
   parseLength,
   round,
+  SETBACK,
+  type Base,
   type BayRule,
   type Ceiling,
   type Design,
@@ -16,7 +18,7 @@ import {
 } from './model'
 import { ceilingAt, ceilingProfile, ceilingValid } from './ceiling'
 import { ceilingFill } from './solver'
-import { spaceEvenly } from './app/edit'
+import { spaceEvenly, standOn } from './app/edit'
 import { markTyping } from './app/useProject'
 import { references, recipe } from './catalogue'
 
@@ -419,6 +421,7 @@ export function Controls({
                 }
               />
             </section>
+            <BaseControls i={i} update={update} unit={unit} missing={missing} />
             <section className="controls-group case-shelf-controls">
               <div className="section-title">
                 <h3>Shelves</h3>
@@ -647,6 +650,61 @@ export function Controls({
         </details>
       </div>
     </aside>
+  )
+}
+const BASES: { kind: Base['kind']; label: string; hint: string }[] = [
+  {
+    kind: 'floor',
+    label: 'Floor',
+    hint: 'The base panel sits straight on the floor. Floors are seldom level: a plinth or legs let you level the case before it is fixed to the wall.'
+  },
+  {
+    kind: 'plinth',
+    label: 'Plinth',
+    hint: 'A low frame you level on the floor with shims first. The case set on it then stands level and square, so its doors hang true. Its front rail stands back for your toes.'
+  },
+  {
+    kind: 'feet',
+    label: 'Legs',
+    hint: 'Adjustable legs under the case: wind each one until the case is level. A kick board clips to the front legs and hides them.'
+  }
+]
+/** What a case stands on: the floor, a plinth levelled first, or adjustable legs. Part of the overall height. */
+function BaseControls({ i, update, unit, missing }: { i: Intent; update: (patch: Partial<Intent>) => void; unit: Unit; missing: Reporter }) {
+  const b = i.base
+  const set = (patch: Partial<Base>) => update(standOn(i, { ...b, ...patch }))
+  // A setback still at a kind's default follows the kind; one typed in stays.
+  const choose = (kind: Base['kind']) => set({ kind, setback: Object.values(SETBACK).includes(b.setback) ? SETBACK[kind] : b.setback })
+  const plinth = b.kind === 'plinth'
+  return (
+    <section className="controls-group case-size base-group">
+      <div className="section-title">
+        <h3>What it stands on</h3>
+      </div>
+      <div className="segmented base-kind" role="group" aria-label="What the case stands on">
+        {BASES.map(option => (
+          <button key={option.kind} aria-pressed={b.kind === option.kind} onClick={() => choose(option.kind)}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {b.kind !== 'floor' && (
+        <FieldGrid>
+          <NumberField label={plinth ? 'Plinth height' : 'Leg height'} value={b.height} onChange={height => set({ height })} unit={unit} missing={missing} />
+          <NumberField
+            label={plinth ? 'Front rail set back' : 'Kick board set back'}
+            value={b.setback}
+            onChange={setback => set({ setback })}
+            unit={unit}
+            missing={missing}
+          />
+        </FieldGrid>
+      )}
+      <p className="hint">
+        {BASES.find(option => option.kind === b.kind)?.hint}
+        {b.kind !== 'floor' && ' The overall height includes it.'}
+      </p>
+    </section>
   )
 }
 /**

@@ -259,7 +259,13 @@ export function toolList(d: Design, cutting: Cutting, plan: CutPlan): Tool[] {
     need(
       'level',
       'Spirit level, 600 mm or longer',
-      wall ? 'One level line carries every bracket.' : 'The case must stand plumb before it is fixed to the wall.'
+      wall
+        ? 'One level line carries every bracket.'
+        : d.intent.base.kind === 'plinth'
+          ? 'The plinth is levelled both ways before the case goes on it, so the case stands plumb.'
+          : d.intent.base.kind === 'feet'
+            ? 'The legs are turned until the case is level both ways and plumb.'
+            : 'The case must stand plumb before it is fixed to the wall.'
     )
     need('wall-bit', 'Drill bit and anchors to suit your wall', plural(points, 'wall fixing') + '. Masonry, plasterboard and timber each need their own.')
     need('detector', 'Pipe and cable detector', 'Check the wall before drilling ' + plural(points, 'hole') + ' into it.')
@@ -286,7 +292,9 @@ export const pace = {
   board: 4,
   wallPoint: 8,
   leaf: 15,
-  run: 30
+  run: 30,
+  /** Levelling a plinth with shims, or a case on its legs. */
+  level: 25
 }
 
 export type Phase = { id: string; name: string; minutes: number; basis: string }
@@ -331,6 +339,13 @@ export function effort(d: Design, cutting: Cutting, plan: CutPlan): Effort {
       .join(', ')
   )
   phase('assemble', d.intent.form === 'wall' ? 'Fitting the boards' : 'Assembling the case', d.parts.length * pace.board, plural(d.parts.length, 'board'))
+  const stand = d.intent.form === 'case' ? d.intent.base.kind : 'floor'
+  phase(
+    'level',
+    'Levelling the base',
+    stand === 'floor' ? 0 : pace.level,
+    stand === 'plinth' ? 'Shimming the plinth level both ways before the case goes on' : 'Turning the legs until the case stands level'
+  )
   phase('wall', 'Fixing to the wall', points * pace.wallPoint, plural(points, 'wall fixing') + ': mark, drill, plug and screw')
   phase(
     'fronts',
@@ -471,6 +486,20 @@ export function glossary(d: Design, cutting: Cutting, plan: CutPlan): Word[] {
     role('Divider') && { term: 'Divider', meaning: 'An upright board inside the case. It splits the case into bays and holds the shelves up.' },
     role('Back') && { term: 'Applied back', meaning: 'A thin sheet screwed onto the back of the case. It is what keeps the case square.' },
     role('Brace rail') && { term: 'Rear rail', meaning: 'A strip across the back of an open case. It stiffens the case in place of a full back.' },
+    has(sku => sku === 'SHIM') && {
+      term: 'Plinth',
+      meaning: 'A low frame the case stands on. It is levelled on the floor first, so the case on top stands level and square however the floor runs.'
+    },
+    has(sku => sku === 'SHIM') && { term: 'Shim', meaning: 'A thin plastic packer slid under the plinth where the floor dips, to bring it level.' },
+    has(sku => sku === 'LEG') && { term: 'Adjustable leg', meaning: 'A leg under the case that winds up or down, so each corner can be set level.' },
+    has(sku => sku === 'PLINTH-CLIP') && {
+      term: 'Kick board',
+      meaning: 'The board across the front of the legs. It hides them, keeps dust out and stands back from the front so your toes do not hit the case.'
+    },
+    has(sku => sku === 'PLINTH-CLIP') && {
+      term: 'Scribe',
+      meaning: 'Marking the shape of an uneven floor or wall onto a board, then cutting to the line so it fits tight.'
+    },
     d.doors.length > 0 && { term: 'Leaf', meaning: 'One door panel. A pair of doors is two leaves.' },
     sawing && { term: 'Rip', meaning: 'A cut along the length of the sheet. It makes a long strip.' },
     sawing && { term: 'Crosscut', meaning: 'A cut across a strip. It makes a board of the right length.' },

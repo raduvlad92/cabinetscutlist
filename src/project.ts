@@ -16,6 +16,8 @@ const shelf = z.object({
 const mode = z.enum(['manual', 'target', 'auto'])
 const lock = z.enum(['width', 'height', 'depth', 'bays', 'levels', 'doors'])
 const index = z.string().regex(/^(?:[0-9]|1[01])$/)
+/** What a project saved before the base existed stands on. Frozen here, so old files and links keep reading the same. */
+const FLOOR = { kind: 'floor', height: 100, setback: 25 } as const
 const schema = z
   .object({
     version: z.literal(2),
@@ -66,6 +68,8 @@ const schema = z
           beyond: z.enum(['level', 'rising']).default('rising')
         })
         .default(defaultIntent.ceiling),
+      // Added within version 2: files saved before the base existed stand on the floor.
+      base: z.object({ kind: z.enum(['floor', 'plinth', 'feet']), height: metric, setback: metric }).default(FLOOR),
       material: z.object({
         name: z.string().max(80),
         thickness: metric,
@@ -194,7 +198,10 @@ function patch(base: unknown, change: unknown): unknown {
 }
 /** The address fragment (without `#`) for a code to scan. Falls back to the full link where the browser cannot deflate. */
 export async function compactHash(project: Project): Promise<string> {
-  const change = delta(JSON.parse(JSON.stringify(project)), COMPACT_BASE) ?? {}
+  // A case on the floor reads the same without its base, which keeps the code as small as before the base existed.
+  const { base, ...rest } = project.intent
+  const plain = JSON.stringify(base) === JSON.stringify(FLOOR) ? { ...project, intent: rest } : project
+  const change = delta(JSON.parse(JSON.stringify(plain)), COMPACT_BASE) ?? {}
   try {
     return SHARE + 'c' + toBase64Url(await pump(new TextEncoder().encode(JSON.stringify(change)), new CompressionStream('deflate-raw'), SHARE_LIMIT))
   } catch {

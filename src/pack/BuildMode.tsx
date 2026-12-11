@@ -260,7 +260,7 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
               <CutSteps plan={current.sheet} />
               <Tip>
                 The layout allows {fmt(d.intent.material.kerf)} mm for the blade: cut on the waste side of each line, and write the board's name on it as it
-                comes free.
+                comes free. A circular saw splinters the face on top, so lay the sheet good face down.
               </Tip>
             </>
           )}

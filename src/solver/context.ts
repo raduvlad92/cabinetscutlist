@@ -1,5 +1,5 @@
 import type { Profiles } from '../catalogue'
-import { fmt, round, type Box, type Design, type Hardware, type Intent, type Issue, type Lock, type Part, type Role } from '../model'
+import { fmt, lift as liftOf, round, type Box, type Design, type Hardware, type Intent, type Issue, type Lock, type Part, type Role } from '../model'
 import { autoBays, caseCover } from './bays'
 import { EPS } from './shared'
 
@@ -16,6 +16,8 @@ export type Flags = { complete: boolean; clashes: boolean }
  * - `p` holds the hardware profiles; `m`, `r` and `space` the material, rules and measured space.
  * - `t` is the board thickness. `W`, `H`, `D` are the outside of the case; `clearW`, `clearH` and
  *   `clearTop` the inside; `bodyD` the depth without the back; `cover` the outline under the ceiling.
+ * - `lift` is the height of the plinth or legs: the case's base panel sits on it and `floor` (its top face)
+ *   is where the lowest level starts. Heights are measured from the room floor throughout.
  * - `slideSetback` is the depth sliding lanes take at the front; `panelMass` the mass of a board panel.
  * - `d` is the design being filled in and `repairs` the fixes suggested so far.
  * - `issue` records a fault and `suggest` a repair; `bound` does both for a dimension outside its limits.
@@ -38,8 +40,10 @@ export function createBuild(input: Intent, p: Profiles, flags: Flags) {
   const W = i.width
   const { cover, H, clearTop } = caseCover(i, p)
   const D = i.depth
+  const lift = liftOf(i)
+  const floor = round(lift + t)
   const clearW = round(W - 2 * t)
-  const clearH = round(clearTop - t)
+  const clearH = round(clearTop - floor)
   const bodyD = round(D - (i.back ? m.back : 0))
   const d: Design = {
     intent: i,
@@ -126,6 +130,8 @@ export function createBuild(input: Intent, p: Profiles, flags: Flags) {
     W,
     H,
     D,
+    lift,
+    floor,
     cover,
     clearTop,
     clearW,

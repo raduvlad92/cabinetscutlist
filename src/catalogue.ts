@@ -136,8 +136,40 @@ export const supplies = Object.fromEntries(
       '2 per bracket (its wall holes) and 1 per case restraint.'
     ),
     supply('WALL-TIMBER', 'Structural timber fixing (verify embedment)', 10, 'pc', undefined, '2 per bracket (its wall holes) and 1 per case restraint.'),
-    supply('BOARD-SCREW', 'Short board screw Ø4 × 16', 20, 'pc', undefined, '2 per bracket, 2 per fixed-shelf angle and 2 per restraint angle.'),
-    supply('CASE-SCREW', 'Confirmat Ø5 × 40', 20, 'pc', undefined, '2 per side-to-top/base joint, 2 per divider end and 4 per rear rail.'),
+    supply(
+      'BOARD-SCREW',
+      'Short board screw Ø4 × 16',
+      20,
+      'pc',
+      undefined,
+      '2 per bracket, 2 per fixed-shelf angle, 2 per restraint angle and 4 per leg plate.'
+    ),
+    supply(
+      'CASE-SCREW',
+      'Confirmat Ø5 × 40',
+      20,
+      'pc',
+      undefined,
+      '2 per side-to-top/base joint, 2 per divider end, 4 per rear rail and 4 per plinth cross rail.'
+    ),
+    supply(
+      'BASE-SCREW',
+      'Wood screw Ø4 × 40',
+      20,
+      'pc',
+      undefined,
+      'Down through the case base into the plinth front and back rails: about every 300 mm, at least 2 a rail.'
+    ),
+    supply(
+      'SHIM',
+      'Plastic levelling shims, assorted 1–5 mm',
+      20,
+      'pc',
+      'Slide them under the plinth where the floor dips.',
+      '2 under each plinth cross rail, front and back.'
+    ),
+    supply('LEG', 'Adjustable cabinet leg, set to the base height', 4, 'pc', undefined, '2 under each side and divider, front and back.'),
+    supply('PLINTH-CLIP', 'Kick board clip', 4, 'pc', undefined, '1 per front leg.'),
     supply('BACK-SCREW', 'Back screw Ø3 × 20', 25, 'pc', undefined, '2 × ⌈height ÷ 150⌉ + 2 × ⌈width ÷ 150⌉ around the back perimeter.'),
     supply('SHELF-ANGLE', 'Fixed shelf corner angle, 20 × 20 mm', 4, 'pc', undefined, '4 per fixed shelf, 2 on each supporting face.'),
     supply('PIN-5', 'Shelf support pin Ø5', 12, 'pc', undefined, '4 per adjustable shelf, 2 on each supporting face.'),

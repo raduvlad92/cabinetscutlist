@@ -6,13 +6,13 @@ import { box, EPS, MAX_BAYS } from './shared'
 
 /** Hinged leaves for each bay with a front: one leaf or a pair, with hinges, plates, screws and pulls. */
 export function hingedFronts(build: Build, { bays, frontBays }: Frame): void {
-  const { i, p, d, m, r, t, space, W, H, cover, clearH, panelMass } = build
+  const { i, p, d, m, r, t, space, W, H, lift, floor, cover, clearH, panelMass } = build
   const { issue, suggest, add, hw, many, down, up } = build
   const hinge = p.hinge
   if (i.doors === 'hinged')
     for (const bay of frontBays) {
       // Under a sloping top an inset leaf must clear the slope at its back face, one thickness in.
-      const bH = round((cover.sloped ? Math.floor(cover.under(t) * 10) / 10 - t : clearH) - hinge.top - hinge.bottom)
+      const bH = round((cover.sloped ? Math.floor(cover.under(t) * 10) / 10 - floor : clearH) - hinge.top - hinge.bottom)
       const cap = Math.min(hinge.maxWidth, r.doorWidth)
       const countOptions = i.leaves === 'auto' ? [1, 2] : [i.leaves]
       const swingCap = space.swing || Infinity
@@ -53,7 +53,7 @@ export function hingedFronts(build: Build, { bays, frontBays }: Frame): void {
           ''
         )
         const maxH = Math.min(end.height, ((end.mass - hinge.fittingMass) * 1e9) / (Math.max(1, pick.width) * t * m.density))
-        suggest({ height: bH < 200 ? up(200 + 2 * t + hinge.top + hinge.bottom) : down(maxH + 2 * t + hinge.top + hinge.bottom) }, 'height')
+        suggest({ height: bH < 200 ? up(lift + 200 + 2 * t + hinge.top + hinge.bottom) : down(lift + maxH + 2 * t + hinge.top + hinge.bottom) }, 'height')
       }
       if (pick.count === 2 && i.leaves === 'auto')
         d.notes.push(
@@ -97,7 +97,7 @@ export function hingedFronts(build: Build, { bays, frontBays }: Frame): void {
         }
         const mount = hand === 'left' ? (bay.id ? 'D' + bay.id : 'F-L') : bay.id === bays - 1 ? 'F-R' : 'D' + (bay.id + 1)
         const direction = hand === 'left' ? 'left' : 'right'
-        add(id, 'Door', direction === 'left' ? 'Left hinged leaf' : 'Right hinged leaf', box(x, t + hinge.bottom, 0, pick.width, bH, t), bH, pick.width, {
+        add(id, 'Door', direction === 'left' ? 'Left hinged leaf' : 'Right hinged leaf', box(x, floor + hinge.bottom, 0, pick.width, bH, t), bH, pick.width, {
           bay: bay.id,
           drilling:
             'Inside face: Ø' +
@@ -128,7 +128,7 @@ export function hingedFronts(build: Build, { bays, frontBays }: Frame): void {
         many(id + '-H', hinge.sku, [id, mount], count)
         bores.forEach((bore, j) =>
           hw(id + '-P-' + (j + 1), hinge.plate, [id, mount], {
-            box: box(hand === 'left' ? bay.x : bay.x + bay.width - 3, bore + t + hinge.bottom - 16, hinge.plateOffset + t - 8, 3, 32, 16),
+            box: box(hand === 'left' ? bay.x : bay.x + bay.width - 3, bore + floor + hinge.bottom - 16, hinge.plateOffset + t - 8, 3, 32, 16),
             assemblyOnly: true
           })
         )

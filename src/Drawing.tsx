@@ -406,6 +406,18 @@ function Elevation({
           </g>
         )
       })
+    // A plinth or legs: their height starts the chain of heights, under the lowest opening.
+    const stand = d.parts.find(p => p.role === 'Plinth')?.box.h ?? 0
+    if (stand * scale >= 12) {
+      const at = side ? d.depth : d.width
+      dim.push(
+        <g key="stand">
+          {sideRoom
+            ? dimension(project(0, 0, lead), project(0, stand, lead), fmt(stand), 26 + past, 'chain')
+            : dimension(project(side ? 0 : at, 0, side ? at : 0), project(side ? 0 : at, stand, side ? at : 0), fmt(stand), -24, 'chain')}
+        </g>
+      )
+    }
     // The case stops a gap short of the slope: its height at the back is the one the sides are cut to.
     const slopedSide = sideRoom ? d.parts.find(p => p.id === 'F-L' && p.shape) : undefined
     if (slopedSide && parts.includes(slopedSide)) {

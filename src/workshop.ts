@@ -152,7 +152,7 @@ export function assembly(d: Design): Step[] {
     'Cut and machine the parts',
     'Cut the blanks from the sheet layout, apply the specified edging and mark each reference face and front edge. While the panels are flat, drill the ' +
       machining +
-      ' machined parts: joint pilots, shelf-pin or angle positions, hinge cups and plate holes as listed against each part ID.',
+      ' machined parts: joint pilots, shelf-pin or angle positions, hinge cups and plate holes as listed against each part ID. Sand the faces, and finish them if you will, while the boards still lie flat.',
     []
   )
   if (plates.length) {
@@ -195,12 +195,39 @@ export function assembly(d: Design): Step[] {
       ids('Brace rail'),
       d.hardware.filter(h => h.partIds.some(id => role(id) === 'Brace rail'))
     )
+  const base = d.intent.base.kind
+  const plinth = ids('Plinth')
+  // Stood up from its back, the case sweeps its diagonal: tall ones need the ceiling checked first.
+  const side = d.parts.find(p => p.id === 'F-L')
+  const sweep = side ? Math.ceil(Math.hypot(side.a, d.depth)) : 0
+  const tall = sweep > 2250 ? 'Corner to corner the case measures ' + fmt(sweep) + ' mm: that is the ceiling height it needs to stand up from its back. ' : ''
+  const legs = d.hardware.filter(h => h.sku === 'LEG' || (h.sku === 'BOARD-SCREW' && /^LEG-/.test(h.id)))
+  if (base === 'plinth' && plinth.length)
+    add(
+      'Build and level the plinth',
+      'Screw the cross rails between the front and back rails, two confirmats at each end, and check that the diagonals match. Set the plinth where the case will stand, back rail to the wall. Slide shims under the cross rails wherever the floor dips until the level reads true along both long rails, across every cross rail and corner to corner, then snap off the shim ends. Time spent here pays off: the case takes its shape from what it stands on, so a level, flat plinth stands it plumb and square and its doors hang true.',
+      plinth,
+      d.hardware.filter(h => h.sku !== 'BASE-SCREW' && h.partIds.some(id => role(id) === 'Plinth'))
+    )
+  if (base === 'feet' && legs.length)
+    add(
+      'Fit the legs',
+      'With the case on its back, screw a leg plate under the base panel at each marked position: under each side and divider, front and back. Clip the legs in and wind them all to the same height.',
+      [],
+      legs
+    )
   add(
     'Secure the case to the wall',
-    'Stand the case in place, fit the restraint angles under the top at both sides and fix them into the wall with anchors that suit it.' +
+    tall +
+      (base === 'plinth' && plinth.length
+        ? 'Lift the case onto the plinth, flush with it at the back and sides, and screw down through the base panel into the front and back rails. Then fit'
+        : base === 'feet' && legs.length
+          ? 'Stand the case in place and turn the legs until it is level side to side and front to back, with the level on the base and on a side. Then fit'
+          : 'Stand the case in place. Where the floor is uneven, slide shims under the sides until it stands level and plumb; a case standing on a hump twists and its doors will not line up. Then fit') +
+      ' the restraint angles under the top at both sides and fix them into the wall with anchors that suit it.' +
       (!d.intent.back && d.intent.rules.brace === 'wall' ? ' Without a back or rails, these wall fixings brace the case: do not use it free-standing.' : ''),
     [],
-    d.hardware.filter(h => h.id.includes('-TIP'))
+    d.hardware.filter(h => h.id.includes('-TIP') || h.sku === 'BASE-SCREW')
   )
   if (ids('Shelf').length)
     add(
@@ -223,6 +250,13 @@ export function assembly(d: Design): Step[] {
       'Press the hinges into the cups and screw them, clip each leaf onto its plates, fit the pulls and adjust the reveals to an even gap. Open each leaf fully to check its swing.',
       doors,
       d.hardware.filter(h => h.partIds.some(id => role(id) === 'Door'))
+    )
+  if (base === 'feet' && plinth.length)
+    add(
+      'Fit the kick board',
+      'Hold the kick board against the front legs. Where the floor is uneven, scribe its lower edge to the floor and plane or sand to the line, so it meets the floor all along. Screw the clip plates to its back and clip it onto the legs; it pulls off again to reach the legs.',
+      plinth,
+      d.hardware.filter(h => h.sku === 'PLINTH-CLIP')
     )
   const rest = d.hardware.filter(h => !used.has(h.id))
   if (rest.length) steps.at(-1)!.hardware.push(...rest.map(h => h.id))
