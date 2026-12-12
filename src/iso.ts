@@ -49,10 +49,10 @@ function normal(pts: V[]): V {
 }
 
 /** Lambert shade of a face seen by the camera, mixed between the material's shadow and light colours. */
-export function shade(face: Face) {
+export function shade(face: Face, floor = 0.06) {
   let n = face.n ?? normal(face.pts)
   if (dot(n, CAMERA) < 0) n = [-n[0], -n[1], -n[2]]
-  const f = Math.min(1, Math.max(0.06, -0.13 + 1.39 * dot(n, LIGHT)))
+  const f = Math.min(1, Math.max(floor, -0.13 + 1.39 * dot(n, LIGHT)))
   const c = face.m.light.map((l, i) => Math.round(face.m.shadow[i] + (l - face.m.shadow[i]) * f))
   return 'rgb(' + c.join(',') + ')'
 }
@@ -294,16 +294,44 @@ export type SceneOptions = {
   fittings?: string[]
   hardwareVisible?: string[]
   outline?: Design
+  /** Pulls boards (and fittings), by ID, this far out of place: the exploded view of a build step. */
+  explode?: Record<string, V>
+  /** Draws the scene turned half round, seen from behind: for the steps that fit a back. */
+  behind?: boolean
+  /** Draws the wall behind a case: for the steps that fix it there. */
+  wallBehind?: boolean
 }
 
 /**
  * Everything the 3D view draws, in painter's order: solids for the visible parts and fittings, the wall
  * or floor they sit against, and the requested outline when an option is shown.
  */
-export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], hardwareVisible, outline }: SceneOptions) {
+export function isoScene(
+  d: Design,
+  { fronts, bay = 0, visible, fittings = [], hardwareVisible, outline, explode, behind = false, wallBehind = false }: SceneOptions
+) {
   const wall = d.intent.form === 'wall'
+  // Seen from behind, the scene turns half round about the middle of the case.
+  const turnRound = (p: V): V => (behind ? [d.width - p[0], p[1], d.depth - p[2]] : p)
+  /** Moves a solid's faces to where the step draws it: pulled out of place, and turned round. */
+  const place = (faces: Face[], key: string): Face[] => {
+    const o = explode?.[key]
+    if (!o && !behind) return faces
+    return faces.map(f => ({
+      ...f,
+      pts: f.pts.map(p => turnRound(o ? [p[0] + o[0], p[1] + o[1], p[2] + o[2]] : p)),
+      n: f.n && (behind ? [-f.n[0], f.n[1], -f.n[2]] : f.n)
+    }))
+  }
   const parts = d.parts.filter(p => (p.role !== 'Door' || fronts !== 'hidden') && (!visible || visible.includes(p.id)))
-  const hw = d.hardware.filter(h => h.box && (hardwareVisible ? hardwareVisible.includes(h.id) || fittings.includes(h.id) : !h.assemblyOnly))
+  // In an exploded step a screw that joins a board being moved would float in the air, and so would a fitting whose
+  // boards all move: the step's list shows them instead. Pins and angles stay on the still board they sit on.
+  const floats = (h: Design['hardware'][number]) =>
+    !!explode &&
+    fittings.includes(h.id) &&
+    !explode[h.id] &&
+    (h.partIds.every(id => explode[id]) || (h.sku.includes('SCREW') && h.partIds.some(id => explode[id])))
+  const hw = d.hardware.filter(h => h.box && (hardwareVisible ? hardwareVisible.includes(h.id) || fittings.includes(h.id) : !h.assemblyOnly) && !floats(h))
   const solids: Solid[] = []
   /** `all` lists every face of the solid (hidden ones too): their directions are the candidate separating axes. */
   const add = (key: string, faces: Face[], decals: Face[], part?: Part, hardware?: Hardware, all: Face[] = faces) => {
@@ -332,7 +360,7 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
     if (!door) {
       const m = part.role === 'Back' ? MATERIALS.back : MATERIALS.wood
       const grain = part.role === 'Shelf' || part.role === 'Top' || part.role === 'Base'
-      const all = part.shape ? prismFaces(part.shape, b, m, grain) : boxFaces(b, m, grain)
+      const all = place(part.shape ? prismFaces(part.shape, b, m, grain) : boxFaces(b, m, grain), part.id)
       add(part.id, facing(all), [], part, undefined, all)
       continue
     }
@@ -347,9 +375,10 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
     }
     const turnN = (n: V): V => [n[0] * Math.cos(swing) - n[2] * Math.sin(swing), n[1], n[0] * Math.sin(swing) + n[2] * Math.cos(swing)]
     const moved = (faces: Face[]) => faces.map(f => ({ ...f, pts: f.pts.map(turn), n: turnN(f.n!) }))
-    const panel = moved(boxFaces(at, MATERIALS.leaf))
+    const panel = place(moved(boxFaces(at, MATERIALS.leaf)), part.id)
     const leaf = facing(panel)
-    const outer = dot(turnN([0, 0, -1]), CAMERA) > 0.02
+    const front = turnN([0, 0, -1])
+    const outer = dot(behind ? [-front[0], front[1], -front[2]] : front, CAMERA) > 0.02
     const handle = pull(d, part, at)
     let decals: Face[] = []
     if (handle && outer) {
@@ -378,7 +407,7 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
         ]
       }
     }
-    add(part.id, leaf, decals, part, undefined, panel)
+    add(part.id, leaf, place(decals, part.id), part, undefined, panel)
   }
   for (const item of hw) {
     const b = item.box!
@@ -388,11 +417,11 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
       const { faces, decals } = bracketFaces(b)
       add(
         item.id,
-        faces,
-        decals,
+        place(faces, item.id),
+        place(decals, item.id),
         undefined,
         item,
-        [...faces, ...boxFaces(b, MATERIALS.white)].map(f => ({ ...f, n: undefined, flat: true }))
+        place([...faces, ...boxFaces(b, MATERIALS.white)], item.id).map(f => ({ ...f, n: undefined, flat: true }))
       )
       const bracket = solids.at(-1)
       if (bracket)
@@ -402,7 +431,7 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
           [0, 0, 1]
         ]
     } else {
-      const all = boxFaces(b, item.sku === 'SL-PROFILE' ? MATERIALS.alu : MATERIALS.steel)
+      const all = place(boxFaces(b, item.sku === 'SL-PROFILE' ? MATERIALS.alu : MATERIALS.steel), item.id)
       add(item.id, facing(all), [], undefined, item, all)
     }
   }
@@ -488,14 +517,23 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
         [d.width + 110, highest + 110, wallZ],
         [-110, highest + 110, wallZ]
       ]
-    : []
+    : wallBehind && !wall && !behind
+      ? [
+          [-160, 0, wallZ],
+          [d.width + 160, 0, wallZ],
+          [d.width + 160, d.height + 160, wallZ],
+          [-160, d.height + 160, wallZ]
+        ]
+      : []
   const footprint: V[] = !wall
-    ? [
-        [-24, 0, -12],
-        [d.width + 24, 0, -12],
-        [d.width + 24, 0, d.depth + 40],
-        [-24, 0, d.depth + 40]
-      ]
+    ? (
+        [
+          [-24, 0, -12],
+          [d.width + 24, 0, -12],
+          [d.width + 24, 0, d.depth + 40],
+          [-24, 0, d.depth + 40]
+        ] as V[]
+      ).map(turnRound)
     : []
   const requested =
     (outline &&
@@ -515,7 +553,7 @@ export function isoScene(d: Design, { fronts, bay = 0, visible, fittings = [], h
   // where the slope meets it, the slope, and any level ceiling it starts from.
   const c = d.intent.ceiling
   let room: Room | undefined
-  if (c.slope === 'back' && ceilingValid(c) && d.parts.length) {
+  if (c.slope === 'back' && ceilingValid(c) && d.parts.length && !behind) {
     const margin = Math.min(260, Math.max(140, d.width * 0.16))
     const x0 = -margin,
       x1 = d.width + margin

@@ -1,8 +1,14 @@
 import { ArrowDownToLine, Box, ClipboardCheck, ClipboardList, Hammer, Layers, Package, Printer, Ruler, Wrench } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { SupplyPicture } from './art/supplies'
+import { cutPlan, glossary, toolList, type Pack, type Tool, type Word } from './buildpack'
 import { Drawing } from './Drawing'
 import { fmt, type Design } from './model'
+import { ShoppingList } from './pack/Shopping'
+import { HelperNote, StepActions, StepChecks, StepDrawing, StepNeeds } from './pack/StepGuide'
 import { cutCSV, fileSlug, saveDownload, shopCSV } from './project'
+import { stepActions } from './stepGuide'
+import { buyText, supplyInfo } from './supplyInfo'
 import { groupParts } from './workshop'
 
 export type OutputTab = 'cuts' | 'shopping' | 'steps'
@@ -22,8 +28,19 @@ type Props = {
   openPack?: () => void
   /** Opens the step-by-step build mode; absent while the design cannot be built. */
   openBuild?: () => void
+  /** The build pack, for the tools and words the build steps show; worked out here when absent. */
+  pack?: Pack | null
 }
-export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print, openPack, openBuild }: Props) {
+/** The tools and trade words of a design, from its build pack or, without one, as if the boards are cut at home. */
+export function useStepHelp(d: Design, pack?: Pack | null): { tools: Tool[]; words: Word[] } {
+  return useMemo(() => {
+    if (pack) return { tools: pack.tools, words: pack.words }
+    if (d.issues.length) return { tools: [], words: [] }
+    const plan = cutPlan(d)
+    return { tools: toolList(d, 'self', plan), words: glossary(d, 'self', plan) }
+  }, [d, pack])
+}
+export function Outputs({ design: d, status, current, enabled, selected, select, name, tab, setTab, unit, print, openPack, openBuild, pack }: Props) {
   const cutGroups = groupParts(d.parts)
   const newCuts = d.parts.filter(p => !p.existing).length
   const fittings = d.purchases.filter(p => !p.sku.startsWith('STOCK-') && p.sku !== 'WALL-UNKNOWN' && (p.packs > 0 || p.supplied > 0)).length
@@ -32,6 +49,7 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
   const show = (n: number) => fmt(unit === 'cm' ? n / 10 : n)
   const [expanded, setExpanded] = useState<string | null>(null)
   const hasLists = d.issues.length === 0
+  const help = useStepHelp(d, pack)
   const csv = () =>
     saveDownload(
       fileSlug(name) + (tab === 'cuts' ? '-cuts.csv' : '-shopping.csv'),
@@ -136,28 +154,7 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
           )}
           {hasLists && tab === 'shopping' && (
             <>
-              <div className="buy-list">
-                {d.purchases.map(p => (
-                  <div key={p.sku} className="buy-row">
-                    <div>
-                      <strong>{p.name}</strong>
-                      <small>
-                        {p.required} {p.unit} required{p.supplied ? ' · ' + p.supplied + ' in kit' : ''}
-                        {p.note ? ' · ' + p.note : ''}
-                      </small>
-                      {p.rule && <small className="buy-rule">{p.rule}</small>}
-                    </div>
-                    <span>
-                      {p.sku === 'WALL-UNKNOWN' ? 'Select' : p.packs ? p.packs + ' ' + (p.packs === 1 ? 'pack' : 'packs') : 'In kit'}
-                      {p.packs > 0 && (
-                        <small>
-                          {p.pack} {p.unit}/pack
-                        </small>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <ShoppingList design={d} />
               {d.runs.map(run => (
                 <p className="hint track-cut" key={run.id}>
                   Run {run.id} · cut four profiles to {fmt(run.length)} mm.
@@ -179,7 +176,7 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
                 </button>
               )}
               {d.steps.map((step, n) => (
-                <BuildStep key={step.title} design={d} index={n} select={select} />
+                <BuildStep key={step.title} design={d} index={n} select={select} help={help} />
               ))}
             </div>
           )}
@@ -261,8 +258,18 @@ function sheetSummary(d: Design) {
   return [...groups].map(([name, n]) => n + ' × ' + name).join(', ') + ' · ' + (sheet ? sheet.length + ' × ' + sheet.width : '')
 }
 
-/** One build step. Its drawing is made only while the step is open. */
-function BuildStep({ design: d, index: n, select }: { design: Design; index: number; select: (id: string) => void }) {
+/** One build step: who to fetch, what to have to hand, the exploded drawing, short actions and the checks. Drawn only while open. */
+function BuildStep({
+  design: d,
+  index: n,
+  select,
+  help
+}: {
+  design: Design
+  index: number
+  select: (id: string) => void
+  help: { tools: Tool[]; words: Word[] }
+}) {
   const step = d.steps[n]
   const [open, setOpen] = useState(n === 0)
   return (
@@ -271,52 +278,22 @@ function BuildStep({ design: d, index: n, select }: { design: Design; index: num
         <span>{n + 1}</span>
         {step.title}
       </summary>
-      {open &&
-        (step.visible.length || step.hardware.length ? (
-          <Drawing
-            design={d}
-            view="assembly"
-            visible={step.visible}
-            fresh={step.newParts}
-            fittings={step.hardware}
-            hardwareVisible={d.steps.slice(0, n + 1).flatMap(s => s.hardware)}
-          />
-        ) : (
-          <SheetLayouts design={d} />
-        ))}
-      <p>{step.text}</p>
-      {step.newParts.length > 0 && (
-        <p className="step-ids">
-          {step.newParts.map(id => (
-            <button key={id} onClick={() => select(id)}>
-              {id}
-            </button>
-          ))}
-        </p>
+      {open && (
+        <div className="step-body">
+          <HelperNote design={d} index={n} />
+          {step.visible.length || step.hardware.length ? (
+            <figure className="step-figure">
+              <StepDrawing design={d} index={n} />
+            </figure>
+          ) : (
+            <SheetLayouts design={d} />
+          )}
+          <StepNeeds design={d} index={n} tools={help.tools} select={select} />
+          <StepActions text={step.text} words={help.words} />
+          <StepChecks design={d} index={n} />
+        </div>
       )}
-      <StepHardware design={d} ids={step.hardware} />
     </details>
-  )
-}
-
-export function StepHardware({ design, ids }: { design: Design; ids: string[] }) {
-  const grouped = new Map<string, { name: string; parts: Set<string>; qty: number }>()
-  for (const unit of design.hardware.filter(h => ids.includes(h.id))) {
-    const item = grouped.get(unit.sku) ?? { name: design.purchases.find(p => p.sku === unit.sku)?.name ?? unit.sku, parts: new Set<string>(), qty: 0 }
-    unit.partIds.forEach(id => item.parts.add(id))
-    item.qty++
-    grouped.set(unit.sku, item)
-  }
-  return (
-    grouped.size > 0 && (
-      <ul className="step-fittings">
-        {[...grouped.values()].map(h => (
-          <li key={h.name}>
-            {h.qty} × {h.name} ({[...h.parts].join(', ')})
-          </li>
-        ))}
-      </ul>
-    )
   )
 }
 
@@ -346,6 +323,7 @@ function SheetLayouts({ design: d }: { design: Design }) {
   )
 }
 export function PrintPlan({ design: d, name, room, status }: { design: Design; name: string; room: string; status: string }) {
+  const help = useStepHelp(d)
   return (
     <article className="print-plan" aria-label="Workshop printout">
       <header>
@@ -422,30 +400,41 @@ export function PrintPlan({ design: d, name, room, status }: { design: Design; n
         <h2>
           <Box size={16} /> Shopping list
         </h2>
-        <table>
+        <table className="print-shopping">
           <thead>
             <tr>
-              <th>Item</th>
-              <th>SKU</th>
-              <th>Need</th>
-              <th>In kit</th>
-              <th>Pack size</th>
+              <th />
+              <th>What to buy</th>
               <th>Buy</th>
+              <th>Shop name</th>
             </tr>
           </thead>
           <tbody>
-            {d.purchases.map(p => (
-              <tr key={p.sku}>
-                <td>{p.name}</td>
-                <td>{p.sku}</td>
-                <td>
-                  {p.required} {p.unit}
-                </td>
-                <td>{p.supplied}</td>
-                <td>{p.pack}</td>
-                <td>{p.sku === 'WALL-UNKNOWN' ? 'Select to suit wall' : p.packs}</td>
-              </tr>
-            ))}
+            {d.purchases.map(p => {
+              const info = supplyInfo(p.sku, p)
+              const { buy, use } = buyText(p)
+              return (
+                <tr key={p.sku}>
+                  <td className="print-pic">
+                    <SupplyPicture sku={p.sku} name={p.name} size={30} />
+                  </td>
+                  <td>
+                    <b>{info.name}</b>
+                    <br />
+                    {info.what}
+                  </td>
+                  <td>
+                    {buy}
+                    {use ? ' · ' + use : ''}
+                  </td>
+                  <td>
+                    {p.name}
+                    <br />
+                    {p.sku}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
         {d.runs.map(run => (
@@ -464,19 +453,18 @@ export function PrintPlan({ design: d, name, room, status }: { design: Design; n
             <h3>
               {n + 1}. {step.title}
             </h3>
-            <p>{step.text}</p>
-            <p>{step.newParts.join(', ')}</p>
-            <StepHardware design={d} ids={step.hardware} />
-            {(step.visible.length > 0 || step.hardware.length > 0) && (
-              <Drawing
-                design={d}
-                view="assembly"
-                visible={step.visible}
-                fresh={step.newParts}
-                fittings={step.hardware}
-                hardwareVisible={d.steps.slice(0, n + 1).flatMap(s => s.hardware)}
-              />
-            )}
+            <div className="print-step-body">
+              {(step.visible.length > 0 || step.hardware.length > 0) && <StepDrawing design={d} index={n} />}
+              <div>
+                <HelperNote design={d} index={n} />
+                <StepNeeds design={d} index={n} tools={help.tools} />
+                <ol className="print-actions">
+                  {stepActions(step.text).map(a => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
         ))}
       </section>

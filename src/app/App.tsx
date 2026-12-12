@@ -813,6 +813,7 @@ export function App() {
             print={print}
             openPack={pack ? openPack : undefined}
             openBuild={pack ? openBuild : undefined}
+            pack={pack}
           />
         </ErrorBoundary>
       </main>

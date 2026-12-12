@@ -20,8 +20,10 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { Brand } from '../app/Brand'
+import { SupplyPicture, ToolPicture } from '../art/supplies'
 import { hours, orderText, SAG, type Pack, type ShelfCheck, type ShelfLoad } from '../buildpack'
 import { fmt, type Design } from '../model'
+import { supplyInfo } from '../supplyInfo'
 import { money, type PackPrefs } from './prefs'
 import { CutSheets, Labels } from './sheets'
 
@@ -349,6 +351,7 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home,
                         checked={owned}
                         onChange={() => setPrefs({ owned: owned ? prefs.owned.filter(id => id !== tool.id) : [...prefs.owned, tool.id] })}
                       />
+                      <ToolPicture id={tool.id} size={40} />
                       <span>
                         <strong>{tool.name}</strong>
                         <small>{tool.why}</small>
@@ -400,10 +403,11 @@ export function BuildPack({ design: d, name, pack, prefs, setPrefs, close, home,
             <ul className="pack-costs">
               {buys.map(p => (
                 <li key={p.sku}>
+                  <SupplyPicture sku={p.sku} name={p.name} size={40} />
                   <span>
-                    <strong>{p.name}</strong>
+                    <strong>{supplyInfo(p.sku, p).name}</strong>
                     <small>
-                      {p.packs} × {p.unit === 'sheet' ? 'sheet' : p.pack > 1 ? 'pack of ' + p.pack : p.unit}
+                      {p.packs} × {p.unit === 'sheet' ? 'sheet' : p.pack > 1 ? 'pack of ' + p.pack : p.unit} · {p.name}
                     </small>
                   </span>
                   <input

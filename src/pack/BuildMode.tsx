@@ -1,13 +1,14 @@
 import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Lightbulb, Link2, PartyPopper, Sun, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Brand } from '../app/Brand'
+import { SupplyPicture, ToolPicture } from '../art/supplies'
 import { cutOrder, hours, type Pack, type SheetPlan } from '../buildpack'
-import { Drawing } from '../Drawing'
 import { fmt, type Design } from '../model'
-import { StepHardware } from '../Outputs'
+import { buyText, supplyInfo } from '../supplyInfo'
 import { PhoneLink } from './PhoneLink'
 import type { PackPrefs } from './prefs'
 import { CutDiagram, CutSteps } from './sheets'
+import { HelperNote, StepActions, StepChecks, StepDrawing, StepNeeds } from './StepGuide'
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
@@ -166,6 +167,7 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
   const missing = pack.tools.filter(t => !prefs.owned.includes(t.id))
   const buys = d.purchases.filter(p => p.packs > 0)
   const step = current.kind === 'step' ? d.steps[current.index] : undefined
+  const drawn = !!step && (step.visible.length > 0 || step.hardware.length > 0)
   const drilled = fresh.filter(p => p.drilling !== 'None' && !p.drilling.startsWith('No board drilling'))
   const isDone = done.includes(current.id)
 
@@ -212,30 +214,34 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
                 close the page.
               </p>
               <h3>Tools on the bench</h3>
-              <ul className="build-list">
+              <ul className="build-list pictured">
                 {pack.tools.map(tool => (
                   <li key={tool.id} className={prefs.owned.includes(tool.id) ? 'have' : ''}>
-                    <Check size={15} />
+                    <ToolPicture id={tool.id} size={44} />
                     <span>
                       <strong>{tool.name}</strong>
                       <small>{tool.why}</small>
                     </span>
+                    {prefs.owned.includes(tool.id) && <Check size={15} aria-label="You have it" />}
                   </li>
                 ))}
               </ul>
               <h3>Bought and ready</h3>
-              <ul className="build-list">
-                {buys.map(p => (
-                  <li key={p.sku}>
-                    <Check size={15} />
-                    <span>
-                      <strong>
-                        {p.packs} × {p.name}
-                      </strong>
-                      <small>{p.unit === 'sheet' ? 'sheet' : p.pack > 1 ? 'pack of ' + p.pack : p.unit}</small>
-                    </span>
-                  </li>
-                ))}
+              <ul className="build-list pictured">
+                {buys.map(p => {
+                  const info = supplyInfo(p.sku, p)
+                  return (
+                    <li key={p.sku}>
+                      <SupplyPicture sku={p.sku} name={p.name} size={44} />
+                      <span>
+                        <strong>{info.name}</strong>
+                        <small>
+                          {buyText(p).buy} · {p.name}
+                        </small>
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
               <Tip>
                 {missing.length ? plural(missing.length, 'tool') + ' not ticked as owned yet. ' : ''}
@@ -314,53 +320,47 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
           )}
 
           {step && current.kind === 'step' && (
-            <>
-              {(step.visible.length > 0 || step.hardware.length > 0) && (
+            // The drawing comes first and large: beside the rest on a wide screen, above it on a phone.
+            <div className={'build-step' + (drawn ? ' has-drawing' : '')}>
+              <HelperNote design={d} index={current.index} />
+              {drawn && (
                 <figure className="build-figure drawn">
-                  <Drawing
-                    design={d}
-                    view="assembly"
-                    visible={step.visible}
-                    fresh={step.newParts}
-                    fittings={step.hardware}
-                    hardwareVisible={d.steps.slice(0, current.index + 1).flatMap(s => s.hardware)}
-                  />
+                  <StepDrawing design={d} index={current.index} />
                 </figure>
               )}
-              <p className="build-text">
-                {current.title === 'Mark and drill the boards'
-                  ? 'With every board cut and named, sand the edges that will show and mark the front edge of each board. Then drill while the boards lie flat: every hole below is measured from that front edge and from the bottom of the board.'
-                  : step.text}
-              </p>
-              {current.index === 0 && drilled.length > 0 && step.visible.length === 0 && (
-                <>
-                  <h3>Holes to mark, board by board</h3>
-                  <ul className="build-list">
-                    {drilled.map(p => (
-                      <li key={p.id}>
-                        <Check size={15} />
-                        <span>
-                          <strong>
-                            {p.id} · {p.label}
-                          </strong>
-                          <small>{p.drilling}</small>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Tip>Mark from the same edge every time, and put a strip of tape on the drill bit as a depth stop.</Tip>
-                </>
-              )}
-              {step.newParts.length > 0 && (
-                <p className="build-boards">
-                  <span>Boards in this step</span>
-                  {step.newParts.map(id => (
-                    <b key={id}>{id}</b>
-                  ))}
-                </p>
-              )}
-              <StepHardware design={d} ids={step.hardware} />
-            </>
+              <div className="build-step-side">
+                <StepNeeds design={d} index={current.index} tools={pack.tools} />
+                <StepActions
+                  key={current.id}
+                  words={pack.words}
+                  text={
+                    current.title === 'Mark and drill the boards'
+                      ? 'With every board cut and named, sand the edges that will show. Mark the front edge of each board. Then drill while the boards lie flat: every hole below is measured from that front edge and from the bottom of the board.'
+                      : step.text
+                  }
+                />
+                <StepChecks design={d} index={current.index} />
+                {current.index === 0 && drilled.length > 0 && step.visible.length === 0 && (
+                  <>
+                    <h3>Holes to mark, board by board</h3>
+                    <ul className="build-list">
+                      {drilled.map(p => (
+                        <li key={p.id}>
+                          <Check size={15} />
+                          <span>
+                            <strong>
+                              {p.id} · {p.label}
+                            </strong>
+                            <small>{p.drilling}</small>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Tip>Mark from the same edge every time, and put a strip of tape on the drill bit as a depth stop.</Tip>
+                  </>
+                )}
+              </div>
+            </div>
           )}
 
           {current.kind === 'finish' && (

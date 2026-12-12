@@ -21,6 +21,13 @@ type Props = {
   fresh?: string[]
   fittings?: string[]
   hardwareVisible?: string[]
+  /** A build step's exploded view (see `explodeFor`). */
+  explode?: Record<string, [number, number, number]>
+  behind?: boolean
+  /** Draws the wall behind a case, for the steps that fix it there. */
+  wallBehind?: boolean
+  /** A build step's drawing: shaped to what it shows. */
+  tight?: boolean
   onMove?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end' | 'step' | 'cancel', large?: boolean) => void
   /** The main stage: the 3D view is the interactive WebGL one. Print and build steps use the drawn view. */
   interactive?: boolean
