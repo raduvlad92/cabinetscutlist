@@ -177,7 +177,10 @@ export function assembly(d: Design): Step[] {
   }
   add(
     'Assemble the case',
-    'Screw the top and base between the full-height sides, then fix the dividers through the top and base. Check the diagonals for square before tightening.',
+    // Only a case with dividers is told to fix them.
+    'Screw the top and base between the full-height sides' +
+      (ids('Divider').length ? ', then fix the dividers through the top and base' : '') +
+      '. Check the diagonals for square before tightening.',
     frame.filter(id => !steps.at(-1)?.visible.includes(id)),
     d.hardware.filter(h => h.sku === 'CASE-SCREW' && h.partIds.every(id => ['Side', 'Top', 'Base', 'Divider'].includes(role(id) ?? '')))
   )
