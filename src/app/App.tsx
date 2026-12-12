@@ -642,16 +642,17 @@ export function App() {
                 <button
                   type="button"
                   className="contents-toggle"
-                  aria-pressed={showItems}
-                  title={showItems ? 'Hide the ' + itemWord + ' on the shelves' : 'Show the ' + itemWord + ' on the shelves'}
+                  title={showItems ? 'Take the ' + itemWord + ' off the shelves in the drawing' : 'Put the ' + itemWord + ' on the shelves in the drawing'}
                   onClick={() => {
                     setShowItems(!showItems)
                     // Behind closed doors the things would not show: the doors open to show them.
                     if (!showItems && fronts === 'closed' && design.doors.length) setFronts('open')
                   }}
                 >
-                  {showItems ? <Eye size={14} /> : <EyeOff size={14} />}
-                  Show {itemWord}
+                  {/* The label says what a click does: a first-timer read "Show books" over shelves full of books as broken. */}
+                  {showItems ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showItems ? 'Hide ' : 'Show '}
+                  {itemWord}
                 </button>
               )}
               {caseDrawing && design.intent.doors !== 'none' && (
