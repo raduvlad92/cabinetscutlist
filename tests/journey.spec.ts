@@ -95,14 +95,13 @@ test('ready-made designs: pick one, see it full, and come back to the start scre
   await expect(page.getByLabel('Project name')).toHaveValue('Shoe cupboard')
   const open = app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'open' })
   await expect(open).toHaveAttribute('aria-pressed', 'true')
-  const shoes = app(page).getByRole('button', { name: 'Show shoes' })
-  await expect(shoes).toHaveAttribute('aria-pressed', 'true')
-  await shoes.click()
-  await expect(shoes).toHaveAttribute('aria-pressed', 'false')
+  // The button says what a click does.
+  await app(page).getByRole('button', { name: 'Hide shoes' }).click()
+  await expect(app(page).getByRole('button', { name: 'Show shoes' })).toBeVisible()
   // Behind closed doors the shoes would not show: showing them opens the doors again.
   await app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'closed' }).click()
-  await shoes.click()
-  await expect(shoes).toHaveAttribute('aria-pressed', 'true')
+  await app(page).getByRole('button', { name: 'Show shoes' }).click()
+  await expect(app(page).getByRole('button', { name: 'Hide shoes' })).toBeVisible()
   await expect(open).toHaveAttribute('aria-pressed', 'true')
   // Opened again, the start screen is as it was left, ready to change one's mind.
   await bar(page).click()
