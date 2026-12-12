@@ -124,7 +124,7 @@ test('step text becomes short actions, with checks, helpers and trade words', ()
     'Screw the top and base between the sides.',
     'Check the diagonals for square before tightening.'
   ])
-  assert.deepEqual(stepActions('Drill the holes, then fit the plugs.'), ['Drill the holes.', 'Fit the plugs.'])
+  assert.deepEqual(stepActions('lift in the rear lane first, then the front lane'), ['Lift in the rear lane first, then the front lane.'])
   // A line of measurements stays whole.
   assert.deepEqual(stepActions('S01: underside at 1182 mm from the floor; bracket centres 100, 700 mm.'), [
     'S01: underside at 1182 mm from the floor; bracket centres 100, 700 mm.'

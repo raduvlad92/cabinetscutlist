@@ -30,11 +30,9 @@ export function explodeFor(d: Design, index: number): Explode | undefined {
   let behind = false
   if (d.intent.form === 'wall') {
     // Boards are lowered onto their brackets.
-    for (const id of step.newParts) if (part(id)?.role === 'Shelf') offsets[id] = [0, 140, 0]
+    for (const id of step.newParts) if (part(id)?.role === 'Shelf') offsets[id] = [0, 120, 0]
   } else {
-    const W = d.width,
-      H = d.height,
-      D = d.depth
+    const W = d.width
     // Panels prepared flat (hinge plates on the sides, tracks on the top and base) have nothing to go into
     // yet: the frame is exploded only once sides meet a top or base.
     const has = (...wanted: string[]) => [...step.newParts, ...before].some(id => wanted.includes(part(id)?.role ?? ''))
@@ -42,16 +40,19 @@ export function explodeFor(d: Design, index: number): Explode | undefined {
     for (const id of step.newParts) {
       const p = part(id)
       if (!p) continue
-      const sideways = clamp(W * 0.42, 180, 420)
-      if (p.role === 'Side' && frame) offsets[id] = [p.box.x + p.box.w / 2 < W / 2 ? -sideways : sideways, 0, 0]
-      else if (p.role === 'Top' && frame) offsets[id] = [0, clamp(H * 0.22, 180, 420), 0]
-      else if (p.role === 'Divider' && frame) offsets[id] = [0, 0, -clamp(D * 1.3, 300, 520)]
-      else if (p.role === 'Shelf') offsets[id] = [0, 0, -clamp(D * 1.2, 300, 520)]
-      else if (p.role === 'Door') offsets[id] = [0, 0, -clamp(D, 260, 440)]
+      // Parts sit just apart, as in a flat-pack leaflet: a fifth of the board's own size, at most 200 mm,
+      // so the case still reads as one piece.
+      const gap = clamp(0.2 * Math.max(p.box.w, p.box.h, p.box.d), 90, 200)
+      if (p.role === 'Side' && frame) offsets[id] = [p.box.x + p.box.w / 2 < W / 2 ? -gap : gap, 0, 0]
+      else if (p.role === 'Top' && frame) offsets[id] = [0, gap, 0]
+      else if (p.role === 'Divider' && frame) offsets[id] = [0, 0, -gap]
+      else if (p.role === 'Shelf') offsets[id] = [0, 0, -gap]
+      else if (p.role === 'Door') offsets[id] = [0, 0, -gap]
       else if (p.role === 'Back' || p.role === 'Brace rail') {
-        offsets[id] = [0, 0, clamp(D * 1.4, 320, 520)]
+        // Seen from behind, a little off the case so it visibly lands on the back edges.
+        offsets[id] = [0, 0, clamp(0.08 * Math.max(p.box.w, p.box.h), 120, 160)]
         behind = true
-      } else if (p.role === 'Plinth' && d.intent.base.kind === 'feet' && before.size) offsets[id] = [0, 0, -220]
+      } else if (p.role === 'Plinth' && d.intent.base.kind === 'feet' && before.size) offsets[id] = [0, 0, -Math.min(gap, 160)]
     }
   }
   if (!Object.keys(offsets).length) return undefined
@@ -67,12 +68,11 @@ export function explodeFor(d: Design, index: number): Explode | undefined {
 export const fixesToWall = (d: Design, index: number) =>
   d.hardware.some(h => d.steps[index]?.hardware.includes(h.id) && (h.sku === 'ANTI-TIP' || h.sku.startsWith('WALL-')))
 
-/** A step's text as short actions, one thing to do in each: sentences, and "…, then …" split in two. */
+/** A step's text as short actions, one sentence each. A "…, then …" stays whole: its second half often has no verb of its own. */
 export function stepActions(text: string): string[] {
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   return text
     .split(/(?<=[.!?])\s+(?=[A-ZØ0-9])/)
-    .flatMap(sentence => sentence.split(/,\s+then\s+/))
     .map(s => s.trim())
     .filter(Boolean)
     .map(s => cap(/[.!?:]$/.test(s) ? s : s + '.'))

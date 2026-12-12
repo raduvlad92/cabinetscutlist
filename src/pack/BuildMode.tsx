@@ -167,6 +167,7 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
   const missing = pack.tools.filter(t => !prefs.owned.includes(t.id))
   const buys = d.purchases.filter(p => p.packs > 0)
   const step = current.kind === 'step' ? d.steps[current.index] : undefined
+  const drawn = !!step && (step.visible.length > 0 || step.hardware.length > 0)
   const drilled = fresh.filter(p => p.drilling !== 'None' && !p.drilling.startsWith('No board drilling'))
   const isDone = done.includes(current.id)
 
@@ -319,44 +320,47 @@ export function BuildMode({ design: d, name, pack, prefs, close, home, openPack,
           )}
 
           {step && current.kind === 'step' && (
-            <>
+            // The drawing comes first and large: beside the rest on a wide screen, above it on a phone.
+            <div className={'build-step' + (drawn ? ' has-drawing' : '')}>
               <HelperNote design={d} index={current.index} />
-              <StepNeeds design={d} index={current.index} tools={pack.tools} />
-              {(step.visible.length > 0 || step.hardware.length > 0) && (
+              {drawn && (
                 <figure className="build-figure drawn">
                   <StepDrawing design={d} index={current.index} />
                 </figure>
               )}
-              <StepActions
-                key={current.id}
-                words={pack.words}
-                text={
-                  current.title === 'Mark and drill the boards'
-                    ? 'With every board cut and named, sand the edges that will show. Mark the front edge of each board. Then drill while the boards lie flat: every hole below is measured from that front edge and from the bottom of the board.'
-                    : step.text
-                }
-              />
-              <StepChecks design={d} index={current.index} />
-              {current.index === 0 && drilled.length > 0 && step.visible.length === 0 && (
-                <>
-                  <h3>Holes to mark, board by board</h3>
-                  <ul className="build-list">
-                    {drilled.map(p => (
-                      <li key={p.id}>
-                        <Check size={15} />
-                        <span>
-                          <strong>
-                            {p.id} · {p.label}
-                          </strong>
-                          <small>{p.drilling}</small>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Tip>Mark from the same edge every time, and put a strip of tape on the drill bit as a depth stop.</Tip>
-                </>
-              )}
-            </>
+              <div className="build-step-side">
+                <StepNeeds design={d} index={current.index} tools={pack.tools} />
+                <StepActions
+                  key={current.id}
+                  words={pack.words}
+                  text={
+                    current.title === 'Mark and drill the boards'
+                      ? 'With every board cut and named, sand the edges that will show. Mark the front edge of each board. Then drill while the boards lie flat: every hole below is measured from that front edge and from the bottom of the board.'
+                      : step.text
+                  }
+                />
+                <StepChecks design={d} index={current.index} />
+                {current.index === 0 && drilled.length > 0 && step.visible.length === 0 && (
+                  <>
+                    <h3>Holes to mark, board by board</h3>
+                    <ul className="build-list">
+                      {drilled.map(p => (
+                        <li key={p.id}>
+                          <Check size={15} />
+                          <span>
+                            <strong>
+                              {p.id} · {p.label}
+                            </strong>
+                            <small>{p.drilling}</small>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Tip>Mark from the same edge every time, and put a strip of tape on the drill bit as a depth stop.</Tip>
+                  </>
+                )}
+              </div>
+            </div>
           )}
 
           {current.kind === 'finish' && (

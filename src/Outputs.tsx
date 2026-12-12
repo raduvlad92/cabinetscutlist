@@ -281,7 +281,6 @@ function BuildStep({
       {open && (
         <div className="step-body">
           <HelperNote design={d} index={n} />
-          <StepNeeds design={d} index={n} tools={help.tools} select={select} />
           {step.visible.length || step.hardware.length ? (
             <figure className="step-figure">
               <StepDrawing design={d} index={n} />
@@ -289,6 +288,7 @@ function BuildStep({
           ) : (
             <SheetLayouts design={d} />
           )}
+          <StepNeeds design={d} index={n} tools={help.tools} select={select} />
           <StepActions text={step.text} words={help.words} />
           <StepChecks design={d} index={n} />
         </div>

@@ -49,10 +49,10 @@ function normal(pts: V[]): V {
 }
 
 /** Lambert shade of a face seen by the camera, mixed between the material's shadow and light colours. */
-export function shade(face: Face) {
+export function shade(face: Face, floor = 0.06) {
   let n = face.n ?? normal(face.pts)
   if (dot(n, CAMERA) < 0) n = [-n[0], -n[1], -n[2]]
-  const f = Math.min(1, Math.max(0.06, -0.13 + 1.39 * dot(n, LIGHT)))
+  const f = Math.min(1, Math.max(floor, -0.13 + 1.39 * dot(n, LIGHT)))
   const c = face.m.light.map((l, i) => Math.round(face.m.shadow[i] + (l - face.m.shadow[i]) * f))
   return 'rgb(' + c.join(',') + ')'
 }

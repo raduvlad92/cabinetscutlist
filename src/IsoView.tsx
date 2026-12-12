@@ -56,8 +56,10 @@ export function IsoView({
     (selected === id ? ' draw-selected' : '') +
     (stepped && fresh.includes(id)
       ? ' draw-new'
-      : stepped && !fittings.includes(id)
-        ? ' draw-old'
+      : stepped
+        ? fittings.includes(id)
+          ? ' draw-fit'
+          : ' draw-old'
         : fresh.includes(id) || fittings.includes(id)
           ? ' draw-fresh'
           : '')
@@ -98,12 +100,12 @@ export function IsoView({
           .join(',')
       )
       .join(' ')
-  const polygon = (f: Face, key: number, surface = !f.flat) => (
+  const polygon = (f: Face, key: number, surface = !f.flat, floor?: number) => (
     <polygon
       key={key}
       className={surface ? 'surface' : undefined}
       points={points(f.pts)}
-      fill={shade(f)}
+      fill={shade(f, floor)}
       stroke={f.m.stroke}
       strokeWidth={f.m.width}
       strokeLinejoin="round"
@@ -172,6 +174,8 @@ export function IsoView({
 
   // IKEA-style motion arrows: from the face of each pulled-out board that leads, to where that face ends up.
   const turnRound = (p: V): V => (behind ? [d.width - p[0], p[1], d.depth - p[2]] : p)
+  // Leaflet-style motion arrows, from each pulled-out board to where it lands. A long board moved across its
+  // thickness gets one at each end, where it meets the others; a wide panel one at two corners; anything else one.
   const arrows = exploded
     ? parts.flatMap(p => {
         const o = explode![p.id]
@@ -179,16 +183,29 @@ export function IsoView({
         if (!o || length < 1) return []
         const u: V = [o[0] / length, o[1] / length, o[2] / length]
         const b = p.box
+        const size: V = [b.w, b.h, b.d]
+        const axis = [0, 1, 2].reduce((a, i) => (Math.abs(u[i]) > Math.abs(u[a]) ? i : a), 0)
+        const [long, short] = [0, 1, 2].filter(i => i !== axis).sort((i, j) => size[j] - size[i])
+        const reach = (i: number) => Math.max(0, size[i] / 2 - Math.min(size[i] * 0.12, 120))
+        const at = (a: number, c: number): V => {
+          const v: V = [0, 0, 0]
+          v[long] = a * reach(long)
+          v[short] = c * reach(short)
+          return v
+        }
+        const spots: V[] =
+          size[axis] > Math.min(size[long], size[short]) ? [[0, 0, 0]] : size[long] > 2.5 * size[short] ? [at(1, 0), at(-1, 0)] : [at(1, 1), at(-1, -1)]
         const half = (Math.abs(u[0]) * b.w + Math.abs(u[1]) * b.h + Math.abs(u[2]) * b.d) / 2
-        const c: V = [b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2]
-        const from = project(turnRound([c[0] + o[0] - u[0] * half, c[1] + o[1] - u[1] * half, c[2] + o[2] - u[2] * half]))
-        const home = project(turnRound([c[0] - u[0] * half, c[1] - u[1] * half, c[2] - u[2] * half]))
-        // Stop short of the destination so the head stays clear of the boards already in place.
-        const to: [number, number] = [from[0] + (home[0] - from[0]) * 0.94, from[1] + (home[1] - from[1]) * 0.94]
-        if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 12) return []
-        return [{ id: p.id, from, to }]
+        const c: V = [b.x + b.w / 2 - u[0] * half, b.y + b.h / 2 - u[1] * half, b.z + b.d / 2 - u[2] * half]
+        return spots.flatMap((s, n) => {
+          const from = project(turnRound([c[0] + s[0] + o[0], c[1] + s[1] + o[1], c[2] + s[2] + o[2]]))
+          const to = project(turnRound([c[0] + s[0], c[1] + s[1], c[2] + s[2]]))
+          return Math.hypot(to[0] - from[0], to[1] - from[1]) < 14 ? [] : [{ id: p.id + n, from, to }]
+        })
       })
     : []
+  // Arrowheads about 9 px on screen: the drawing is scaled to fit its frame, so the head follows its height.
+  const head = Math.max(10, VH / 58)
 
   const key = (e: KeyboardEvent<SVGGElement>, id: string) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -222,8 +239,17 @@ export function IsoView({
         <filter id={uid + 'blur'} x="-.2" y="-.6" width="1.4" height="2.2">
           <feGaussianBlur stdDeviation="7" />
         </filter>
-        <marker id={uid + 'move'} viewBox="0 0 10 10" markerWidth="4.2" markerHeight="4.2" refX="6" refY="5" orient="auto">
-          <path d="M1 1 L9 5 L1 9 Z" fill="#1b211e" stroke="#fff" strokeWidth="1" strokeLinejoin="round" />
+        <marker
+          id={uid + 'move'}
+          viewBox="0 0 12 10"
+          markerUnits="userSpaceOnUse"
+          markerWidth={head * 1.2}
+          markerHeight={head}
+          refX="10.5"
+          refY="5"
+          orient="auto"
+        >
+          <path d="M1 1 L11 5 L1 9 Z" fill="#1b211e" stroke="#fff" strokeWidth="1.1" strokeLinejoin="round" />
         </marker>
         <filter id={uid + 'soft'} x="-.1" y="-.5" width="1.2" height="2">
           <feGaussianBlur stdDeviation="3" />
@@ -272,7 +298,8 @@ export function IsoView({
             : {}
         return (
           <g key={s.key} className={'drawing-part' + classes(s.key)} {...attr}>
-            {s.faces.map((f, n) => polygon(f, n))}
+            {/* A new board in a build step keeps its faces light enough to read as plywood. */}
+            {s.faces.map((f, n) => polygon(f, n, undefined, stepped && fresh.includes(s.key) ? 0.5 : undefined))}
             {s.faces
               .filter(f => f.grain && dot(f.n!, [0, 1, 0]) > 0.5)
               .map((f, n) => (
