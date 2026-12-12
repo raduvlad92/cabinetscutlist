@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { ceilingProfile, ceilingValid } from '../ceiling'
+import type { Item } from '../contents'
 import { fmt, type Box, type Design, type Hardware, type Part } from '../model'
 import { ina, openBox, pull } from '../shapes'
+import { buildContents } from './contents3d'
 import { boxFaces, extrudeFaces, outlineGeometry, type P3, shapeFaces, sheetGeometry, solidGeometry, toScene } from './geometry'
 import type { Materials } from './materials'
 
@@ -24,7 +26,8 @@ export type Model = {
   hotspots: Hotspot[]
   wallZ: number
 }
-export type ModelOptions = { fronts: Fronts; bay: number; selected?: string; fresh?: string[]; outline?: Design }
+/** `items` are the things the case holds, drawn on its shelves behind the fronts. */
+export type ModelOptions = { fronts: Fronts; bay: number; selected?: string; fresh?: string[]; outline?: Design; items?: Item[] }
 
 const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 7) / 997
 
@@ -160,7 +163,7 @@ function grid(at: (u: number, v: number) => P3, u: [number, number], v: [number,
  * The design as a three.js scene graph: panels with grain and plies, fittings, moving leaves, and the
  * room it stands in (floor grid, wall, and the ceiling when it slopes). Rebuilt whenever the design changes.
  */
-export function buildModel(d: Design, materials: Materials, { fronts, bay, selected, fresh = [], outline }: ModelOptions): Model {
+export function buildModel(d: Design, materials: Materials, { fronts, bay, selected, fresh = [], outline, items = [] }: ModelOptions): Model {
   const root = new THREE.Group()
   const furniture = new THREE.Group()
   const leaves: Leaf[] = []
@@ -220,6 +223,8 @@ export function buildModel(d: Design, materials: Materials, { fronts, bay, selec
   root.add(furniture)
 
   const bounds = new THREE.Box3().setFromObject(furniture)
+  // The things on the shelves stay inside the case, so they are left out of the framing.
+  if (items.length) root.add(buildContents(items, materials))
   if (bounds.isEmpty()) bounds.set(new THREE.Vector3(0, 0, -Math.max(1, d.depth)), new THREE.Vector3(Math.max(1, d.width), Math.max(1, d.height), 0))
 
   // What an option would replace: the requested outline, dashed.
@@ -350,5 +355,6 @@ function dimensions(d: Design, selected?: string): Dimension[] {
 export function disposeModel(model: Model) {
   model.root.traverse(child => {
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose()
+    if (child instanceof THREE.InstancedMesh) child.dispose()
   })
 }

@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import type { Item } from '../contents'
 import type { Design } from '../model'
 import { type P3, toScene } from './geometry'
 import { createMaterials, type Materials, STAGE } from './materials'
@@ -15,6 +16,8 @@ type Props = {
   onSelect?: (id: string) => void
   outline?: Design
   fresh?: string[]
+  /** The things the case holds, drawn on its shelves. */
+  items?: Item[]
   /** Called once if WebGL cannot start, so the caller can show the drawn view instead. */
   onUnavailable: () => void
 }
@@ -46,7 +49,7 @@ const ease = (t: number) => t * t * (3 - 2 * t)
  * slide when the fronts are opened, and a part is selected by clicking it. Dimensions and part buttons
  * are drawn over the canvas in the DOM, so they stay sharp, selectable by keyboard and readable by tests.
  */
-export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect, outline, fresh = [], onUnavailable }: Props) {
+export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect, outline, fresh = [], items, onUnavailable }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const engine = useRef<Engine | null>(null)
   const select = useRef(onSelect)
@@ -248,7 +251,7 @@ export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect
       disposeModel(state.model)
     }
     const hidden = fronts === 'hidden'
-    state.model = buildModel(design, state.materials, { fronts: hidden ? 'hidden' : 'closed', bay, selected, fresh, outline })
+    state.model = buildModel(design, state.materials, { fronts: hidden ? 'hidden' : 'closed', bay, selected, fresh, outline, items })
     state.scene.add(state.model.root)
     pose(state)
     // Reframe only when the overall size changes, so selecting a part or typing a shelf height keeps the view.
@@ -259,7 +262,7 @@ export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect
       state.framed = key
     }
     state.invalidate()
-  }, [design, fronts === 'hidden', bay, selected, freshKey, outline])
+  }, [design, fronts === 'hidden', bay, selected, freshKey, outline, items])
 
   useEffect(() => {
     const state = engine.current

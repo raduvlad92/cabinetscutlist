@@ -104,6 +104,11 @@ export function createMaterials() {
     steel: new THREE.MeshStandardMaterial({ color: '#b9c0c8', roughness: 0.35, metalness: 0.85 }),
     alu: new THREE.MeshStandardMaterial({ color: '#d3d8de', roughness: 0.4, metalness: 0.8 }),
     pull: new THREE.MeshStandardMaterial({ color: '#2c2f33', roughness: 0.45, metalness: 0.6 }),
+    // What the case holds: cloth and card, a glossier finish for soles and records, glass and lids.
+    item: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86, metalness: 0 }),
+    itemShiny: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45, metalness: 0 }),
+    glass: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.22, metalness: 0.05 }),
+    lid: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.38, metalness: 0.55 }),
     hole: new THREE.MeshBasicMaterial({ color: '#30363d' }),
     panelEdge: line('#6b4524', 0.42),
     metalEdge: line('#5d6670', 0.5),
