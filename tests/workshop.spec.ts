@@ -64,10 +64,12 @@ test('one shelf through bookcase, hinged, sliding and open', async ({ page, isMo
   await action(page, 'open')
   await expect(drawing(page).getByText(/mm travel/)).toBeVisible()
   await action(page, 'Shopping')
-  await expect(workshop(page).getByText(/Hettich SlideLine 12/)).toBeVisible()
+  // The shop's own name is under the plain one, and the kit's parts say they come in the kit.
+  await expect(workshop(page).getByText('Hettich SlideLine 12 • 9111010', { exact: true })).toBeVisible()
+  await expect(workshop(page).getByText('Sliding door kit', { exact: true })).toBeVisible()
   await expect(
     workshop(page)
-      .getByText(/4 pc required.*4 in kit/)
+      .getByText(/In the kit · you use 4/)
       .first()
   ).toBeVisible()
   await action(page, 'none')

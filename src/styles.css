@@ -512,7 +512,7 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .row-detail p + p {margin-top:4px}
 .cut-shape {color:var(--warn);font-weight:500}
 .instance-buttons {display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
-.instance-buttons button,.step-ids button {border:1px solid var(--line-strong);background:var(--surface);border-radius:4px;color:var(--ink);font:500 12.5px var(--display);padding:3px 7px}
+.instance-buttons button {border:1px solid var(--line-strong);background:var(--surface);border-radius:4px;color:var(--ink);font:500 12.5px var(--display);padding:3px 7px}
 .instance-buttons button[aria-pressed=true] {background:var(--action);border-color:var(--action);color:#fff}
 .table-total {display:flex;align-items:center;justify-content:space-between;padding:11px 6px 3px;font-size:13px;color:var(--sub);border-top:1px solid var(--line);margin-top:8px}
 .table-total strong {font:600 16px var(--display);color:var(--ink)}
@@ -538,11 +538,131 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .step summary {list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500;padding:4px 0}
 .step summary span {display:grid;place-items:center;width:22px;height:22px;background:var(--action);color:#fff;font:600 13px var(--display);border-radius:50%;flex:none}
 .step .drawing {width:100%;background:var(--inset);border:1px solid var(--line);border-radius:6px;margin-top:6px}
-.step p,.step-fittings {font-size:12.5px;color:var(--sub);line-height:1.45;margin:6px 0}
-.step-fittings {padding-left:17px}
-.step-ids {display:flex;flex-wrap:wrap;gap:4px}
+.step p {font-size:12.5px;color:var(--sub);line-height:1.45;margin:6px 0}
 .empty-copy {padding:6px 1px;font-size:13px;line-height:1.4;color:var(--sub)}
 .print-plan {display:none}
+
+/* Shopping list: a picture, an everyday name, what it does and how many to buy */
+.shopping {display:grid;gap:16px}
+.buy-group h4 {display:grid;gap:1px;margin:2px 0 2px;font:600 15px/1.25 var(--display)}
+.buy-group h4 small {font:400 12.5px/1.35 'Barlow',sans-serif;color:var(--muted)}
+.buy-list {list-style:none;margin:0;padding:0}
+.buy-item {display:grid;grid-template-columns:52px minmax(0,1fr);align-items:start;gap:11px;padding:11px 0;border-bottom:1px solid var(--line)}
+.buy-item:last-child {border-bottom:0}
+.buy-item > .art {width:52px;height:52px;padding:2px;border-radius:9px;background:var(--inset)}
+.buy-item strong {display:block;font-size:14px;font-weight:600;line-height:1.25}
+.buy-item small {display:block;margin-top:3px;font-size:12.5px;line-height:1.4;color:var(--sub);overflow-wrap:anywhere}
+.buy-pill {display:inline-flex;flex-wrap:wrap;gap:0 4px;margin-top:7px;padding:3px 10px;border-radius:999px;background:var(--tint);font-size:13px;line-height:1.45;color:var(--ink)}
+.buy-pill b {font-weight:600}
+.in-kit .buy-pill {background:var(--inset);color:var(--sub)}
+.buy-item .buy-ask {margin-top:6px}
+.buy-ask b {font-weight:600;color:var(--ink)}
+.buy-item .buy-label {font-size:11.5px;color:var(--muted)}
+.buy-how summary {display:inline-flex;align-items:center;min-height:28px;margin-top:2px;font-size:12.5px;font-weight:500;color:var(--action);cursor:pointer}
+.buy-how small {margin-top:0}
+
+/* Build steps: helper, what you need, the exploded drawing, short actions, checks */
+.step-body {display:grid;gap:11px;padding:4px 0 10px}
+.step-figure {margin:0}
+.step-body .drawing {margin-top:0}
+.step-figure .drawing-step {display:block;max-height:480px}
+.explode-arrows line {fill:none;stroke:#1b211e;stroke-width:2.4;stroke-dasharray:9 5;stroke-linecap:round}
+.explode-arrows line.halo {stroke:#fff;stroke-width:7;stroke-dasharray:none;opacity:.92}
+/* In an exploded step the new boards keep their wood with a firm edge; what is already built steps back. */
+.drawing-part.draw-new .surface {stroke:#1b211e;stroke-width:1.5}
+.drawing-part.draw-old {filter:saturate(.45) brightness(1.12)}
+.step-needs {display:grid;gap:10px}
+.needs-group h4 {margin-bottom:6px;font:600 12px var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.needs-list,.tools-strip {display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.need-board > button,.need-board > div,.need-fitting {display:flex;align-items:center;gap:7px;min-height:48px;padding:4px 9px 4px 4px;border:1px solid var(--line);border-radius:9px;background:var(--surface);text-align:left}
+.need-board > button:hover {border-color:var(--action);background:var(--tint)}
+.board-chip {flex:none;width:32px;height:32px}
+.board-chip rect {fill:var(--ply);stroke:var(--ply-edge);stroke-width:1.3}
+.need-board b {display:block;font:600 13.5px/1.15 var(--display)}
+.need-board small {display:block;font-size:11.5px;color:var(--muted)}
+.need-pic {position:relative;flex:none}
+.need-pic .art {width:40px;height:40px}
+.need-pic b {position:absolute;right:-7px;bottom:-5px;min-width:22px;padding:0 5px;border-radius:9px;background:var(--mat);color:#fff;font:600 12.5px/19px var(--display);text-align:center}
+.need-fitting small {max-width:17ch;padding-left:4px;font-size:12px;line-height:1.3;color:var(--ink)}
+.tools-strip li {display:grid;justify-items:center;align-content:start;gap:2px;width:74px;padding:5px 3px 6px;border-radius:9px;background:#fdf3d7;text-align:center}
+.tools-strip small {font-size:11.5px;line-height:1.2;color:#4a3900}
+.step-actions {display:grid;gap:7px;margin:0;padding:0;list-style:none}
+.step-actions li {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:9px;font-size:13.5px;line-height:1.5;color:var(--ink)}
+.action-tick {display:grid;place-items:center;width:28px;height:28px;padding:0;border:1.5px solid var(--action);border-radius:50%;background:var(--surface);color:var(--action);font:600 13.5px var(--display)}
+.action-tick:hover {background:var(--tint)}
+.ticked .action-tick {background:var(--action);color:#fff}
+.ticked .action-text {color:var(--muted)}
+.action-text {padding-top:3px;overflow-wrap:anywhere}
+.term {padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline dotted var(--action);text-decoration-thickness:1.5px;text-underline-offset:3px;cursor:help}
+.term:hover,.term[aria-expanded=true] {color:var(--action)}
+.term-meaning {display:block;margin-top:6px;padding:7px 10px;border-radius:7px;background:var(--tint);font-size:12.5px;line-height:1.45;color:var(--sub)}
+.term-meaning b {color:var(--ink)}
+.step-checks {display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.step-checks li {display:flex;align-items:center;gap:10px;padding:6px 10px 6px 6px;border-radius:9px;background:var(--inset);font-size:12.5px;line-height:1.4;color:var(--sub)}
+.step-checks .art {flex:none;padding:2px;border-radius:6px;background:var(--surface)}
+.helper-note {display:flex;align-items:center;gap:10px;padding:6px 11px 6px 6px;border:1px solid #f0d18a;border-radius:9px;background:#fdf3d7;font-size:12.5px;line-height:1.4;color:#4a3900}
+.helper-note strong {display:block;font:600 14.5px/1.2 var(--display);color:var(--ink)}
+
+/* Pictures of things to buy, tools and checks (src/art/supplies.tsx) */
+.art {display:block;flex:none;overflow:visible}
+.art * {stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
+.art .m {fill:#e4e9f0;stroke:#4f5b70}
+.art .md {fill:#b8c2d0;stroke:#4f5b70}
+.art .m.crest {fill:none}
+.art .thread {fill:none;stroke:#7b879b;stroke-width:.8}
+.art .slot {fill:none;stroke:#4f5b70;stroke-width:1}
+.art .hole {fill:#5b6578;stroke:none}
+.art .w {fill:#ecd3a6;stroke:#8f6438}
+.art .w.back {fill:#e4c693}
+.art .wd {fill:#c99a62;stroke:#8f6438}
+.art .ply {fill:none;stroke:#8f6438;stroke-width:.7}
+.art .grain {fill:none;stroke:#a06c3a;stroke-opacity:.45;stroke-width:.8}
+.art .shelf {fill:#ecd3a6;stroke:#8f6438;opacity:.6}
+.art .ln {fill:none;stroke:#4f5b70}
+.art .pl {fill:#f6f7f4;stroke:#4f5b70}
+.art .rib {fill:none;stroke:#8a94a6;stroke-width:.9}
+.art .wh {fill:#fff;stroke:#4f5b70}
+.art .dk {fill:#36403b;stroke:#1b211e}
+.art .hi {fill:none;stroke:#ffffff8c;stroke-width:1.6}
+.art .thread-dark {fill:none;stroke:#5b6578;stroke-width:.8}
+.art .hatch {fill:none;stroke:#9aa39d;stroke-width:1}
+.art .box {fill:#e3c393;stroke:#8a6a40}
+.art .box.side {fill:#d2ab74}
+.art .box.top {fill:#efd8ae}
+.art .tape-strip {fill:var(--tape);stroke:#a87400;stroke-width:.8}
+.art .spring {fill:none;stroke:#4f5b70;stroke-width:3}
+.art .spring.thin {stroke-width:1.2}
+.art .shim.a {fill:#f5b82e;stroke:#7a5600}
+.art .shim.b {fill:#8fc1e3;stroke:#3d6a8a}
+.art .shim.c {fill:#f08e6a;stroke:#8a3d22}
+.art .art-label {font:600 8px var(--display);fill:var(--sub);stroke:none}
+.art .ac {fill:var(--tape);stroke:#7a5600}
+.art .tape {fill:#fff3c9;stroke:#a87400;stroke-width:1}
+.art .ticks,.art .vent {fill:none;stroke:#7a5600;stroke-width:.9}
+.art .rail {fill:#a9b4c4;stroke:#4f5b70}
+.art .blade {fill:#d9dee6;stroke:#4f5b70;stroke-dasharray:2.2 1.2}
+.art .flute {fill:none;stroke:#7b879b;stroke-width:.9}
+.art .frame {fill:none;stroke:#4f5b70;stroke-width:2.6}
+.art .teeth {fill:none;stroke:#4f5b70;stroke-width:.8}
+.art .window {fill:#d9f0dc;stroke:#4f5b70}
+.art .bubble {fill:#7cc58a;stroke:#2f7a46}
+.art .brick {fill:#d98b6a;stroke:#8a3d22}
+.art .mortar {fill:none;stroke:#f3e0d4;stroke-width:1.2}
+.art .wave {fill:none;stroke:#2f7a46;stroke-width:1.6}
+.art .sand {fill:#e8c98d;stroke:#8f6438}
+.art .grit {fill:none;stroke:#8f6438;stroke-width:1.6}
+.art .diag {fill:none;stroke-width:1.8;stroke-dasharray:4 2.5}
+.art .diag.a {stroke:#0d62c9}
+.art .diag.b {stroke:#c2452a}
+.art .corner {fill:#0d62c9;stroke:none}
+.art .corner.b {fill:#c2452a}
+.art .art-tag {font:700 9px var(--display);stroke:none}
+.art .art-tag.a {fill:#0d62c9}
+.art .art-tag.b {fill:#c2452a}
+.art .ok {fill:none;stroke:#2f7a46;stroke-width:3}
+.art .arrow-line,.art .arrow-head {fill:none;stroke:var(--ink);stroke-width:1.6}
+.art .person {fill:var(--mat);stroke:none}
+.art .person.b {fill:#4f8a76}
 
 /* Build pack. The card under the drawing gives the headline figures; the pack itself is a full-screen sheet over the editor. */
 .pack-card {padding:14px 14px 10px}
@@ -638,7 +758,8 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .pack-currency {flex:none;display:grid;gap:3px;font-size:12.5px;font-weight:500;color:var(--muted)}
 .pack-currency input,.pack-price {min-height:36px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink);font:500 15px var(--display)}
 .pack-currency input {width:60px;text-align:center}
-.pack-costs li {display:grid;grid-template-columns:minmax(0,1fr) 96px 78px;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.pack-costs li {display:grid;grid-template-columns:40px minmax(0,1fr) 96px 78px;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.pack-costs .art,.pack-tools .art {border-radius:8px;background:var(--inset)}
 .pack-costs strong {display:block;font-size:13px;font-weight:600}
 .pack-costs small {display:block;margin-top:1px;font-size:12.5px;color:var(--muted)}
 .pack-price {width:100%;text-align:right}
@@ -697,7 +818,7 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .build-card h3 {margin-top:18px;font:600 16px/1.25 var(--display)}
 .build-text {margin-top:10px;max-width:70ch;font-size:16px;line-height:1.55;color:var(--ink)}
 .build-figure {margin-top:14px;border-radius:10px;overflow:hidden}
-.build-figure.drawn {height:min(46vh,400px);background:var(--inset)}
+.build-figure.drawn {height:min(64vh,560px);background:var(--inset)}
 .build-figure.drawn > * {width:100%;height:100%}
 .build-card .cut-steps {margin-top:14px;gap:10px}
 .build-card .cut-steps li {font-size:15px;color:var(--ink)}
@@ -713,9 +834,25 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .build-tip {display:flex;align-items:flex-start;gap:9px;margin-top:16px;padding:11px 13px;border-radius:9px;background:#fdf3d7;font-size:14px;line-height:1.5;color:#4a3900}
 .build-tip svg {flex:none;margin-top:2px;color:#a87400}
 .build-tip .text-button {padding:0;font-size:14px;color:#4a3900;text-decoration:underline}
-.build-boards {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px;font-size:13px;color:var(--sub)}
-.build-boards b {padding:3px 9px;border-radius:6px;background:var(--ply);font:600 14px var(--display);color:#3d2a14}
-.build-card .step-fittings {margin-top:12px;font-size:14px;line-height:1.6;color:var(--sub)}
+.build-card .helper-note {margin-top:12px;font-size:14px}
+.build-card .helper-note strong {font-size:16px}
+.build-card .step-needs {margin-top:14px;gap:12px}
+.build-card .need-pic .art {width:48px;height:48px}
+.build-card .need-fitting small {font-size:13px}
+.build-card .tools-strip li {width:84px}
+.build-card .tools-strip .art {width:44px;height:44px}
+.build-card .tools-strip small {font-size:12.5px}
+.build-card .step-actions {margin-top:16px;gap:11px}
+.build-card .step-actions li {grid-template-columns:36px minmax(0,1fr);gap:10px;font-size:16px;line-height:1.5}
+.build-card .action-tick {width:34px;height:34px;font-size:16px}
+.build-card .action-text {padding-top:4px}
+.build-card .term-meaning {font-size:14px}
+.build-card .step-checks {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-top:14px}
+.build-card .step-checks li {font-size:14px}
+.build-list.pictured li {align-items:center;gap:12px}
+.build-list.pictured svg.art {width:44px;height:44px;margin:0;padding:2px;border-radius:9px;background:var(--inset)}
+.build-list.pictured li.have svg.art {background:var(--tint)}
+.build-list.pictured li > svg:not(.art) {margin-left:auto}
 .phone-link {display:flex;align-items:center;gap:22px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--inset)}
 .phone-link svg {flex:none;width:300px;height:300px;border-radius:6px}
 .phone-link {flex-wrap:wrap}
@@ -854,7 +991,9 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
   .build-page {grid-template-columns:minmax(0,1fr);padding:12px 12px 32px;gap:12px}
   .build-card {padding:16px 14px 14px}
   .build-card h2 {font-size:25px}
-  .build-figure.drawn {height:min(44vh,330px)}
+  .build-figure.drawn {height:min(60vh,470px);margin-inline:-14px;border-radius:0}
+  .build-card .tools-strip li {width:72px}
+  .build-card .step-actions li {font-size:15.5px}
   .build-actions {margin:18px -14px -14px;padding:10px 14px}
   .build-actions .button {min-height:52px;font-size:16px}
   .build-rail {position:static;max-height:none}
@@ -878,7 +1017,8 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
   .pack-columns > .pack-box {margin-bottom:10px}
   .pack-box {padding:14px 13px}
   .pack-box-heading > .button {width:100%}
-  .pack-costs li {grid-template-columns:minmax(0,1fr) 84px 66px}
+  .pack-costs li {grid-template-columns:34px minmax(0,1fr) 80px 62px;gap:6px}
+  .pack-costs .art {width:34px;height:34px}
   .pack-currency input,.pack-price {min-height:40px;font-size:16px}
   .pack-tools input {width:22px;height:22px}
   .pack-order .button {width:100%;min-height:44px}
@@ -910,7 +1050,14 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
   .print-views {display:grid;grid-template-columns:1fr 1fr;gap:2mm}
   .print-plan .drawing {width:100%;max-height:55mm;border:1px solid #d5dad0;border-radius:4px;background:#f6f7f3}
   .print-step {margin-bottom:3mm;border-bottom:1px solid #c4cbc2;padding-bottom:3mm}
-  .print-step .drawing {max-width:105mm;max-height:42mm}
+  .print-step .drawing {max-width:105mm;max-height:52mm}
+  .print-step-body {display:grid;grid-template-columns:95mm minmax(0,1fr);gap:4mm;align-items:start}
+  .print-step .step-needs,.print-step .helper-note {margin-bottom:2mm}
+  .print-step .need-board > div,.print-step .need-fitting {min-height:0;padding:1mm 2mm 1mm 1mm}
+  .print-step .tools-strip li {width:20mm}
+  .print-actions {margin:0;padding-left:5mm}
+  .print-shopping .print-pic {width:11mm}
+  .print-plan .art {-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .print-plan .layouts {margin-top:3mm;grid-template-columns:repeat(2,minmax(0,1fr))}
   .print-plan svg {-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .print-notes {font-size:9pt;margin:6px 0 0;padding-left:18px}
