@@ -1,10 +1,12 @@
-import { ArrowRight, BookOpen, Disc3, Footprints, FolderOpen, Milk, Shapes, X, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { ArrowRight, ChevronDown, ChevronUp, Plus, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Unit } from '../Controls'
 import { examples, type Example } from '../examples'
 import { fmt, parseLength, type Design, type Project, type Purpose, type Style } from '../model'
 import { capacityText, LIMITS, needFor, needs, planFor, type Need } from '../needs'
+import { presetsFor, type Preset } from '../presets'
 import { storageKey } from '../project'
+import { FilledFront } from './FilledFront'
 
 const seenKey = 'boardform-welcome-seen'
 
@@ -69,14 +71,6 @@ function Pictogram({ id }: { id: Example['id'] }) {
   )
 }
 
-const ICONS: Record<Purpose, ComponentType<{ size?: number }>> = {
-  books: BookOpen,
-  records: Disc3,
-  shoes: Footprints,
-  files: FolderOpen,
-  pantry: Milk,
-  custom: Shapes
-}
 const FRONTS: [Style, string][] = [
   ['none', 'Open shelves'],
   ['hinged', 'Hinged doors'],
@@ -84,23 +78,16 @@ const FRONTS: [Style, string][] = [
 ]
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
-/** The case seen from the front, drawn from its solved boards: it changes as the sizes are typed. */
-function FrontThumb({ design: d, stale }: { design: Design; stale: boolean }) {
-  const line = Math.max(d.width, d.height) / 110
-  return (
-    <svg className={'front-thumb' + (stale ? ' stale' : '')} viewBox={[-line, -line, d.width + line * 2, d.height + line * 2].join(' ')} aria-hidden="true">
-      {d.parts
-        .filter(p => p.role !== 'Back' && p.role !== 'Door')
-        .map(p => (
-          <rect key={p.id} x={p.box.x} y={d.height - p.box.y - p.box.h} width={p.box.w} height={p.box.h} strokeWidth={line} />
-        ))}
-      {d.parts
-        .filter(p => p.role === 'Door')
-        .map(p => (
-          <rect key={p.id} className="leaf" x={p.box.x} y={d.height - p.box.y - p.box.h} width={p.box.w} height={p.box.h} strokeWidth={line} />
-        ))}
-    </svg>
-  )
+/** Plans already worked out, so the pictures on the start screen are drawn once however often it opens. */
+const plans = new Map<string, ReturnType<typeof planFor>>()
+function cachedPlan(need: Need, width: number, height: number, doors: Style) {
+  const key = [need.id, width, height, doors].join('/')
+  let plan = plans.get(key)
+  if (!plan) {
+    plan = planFor(need, { width, height, doors })
+    plans.set(key, plan)
+  }
+  return plan
 }
 
 export type Plan = {
@@ -111,7 +98,32 @@ export type Plan = {
   note: string
 }
 
-/** Sizes for one need: the room there is and the fronts wanted, with the plan that follows shown live. */
+/** One ready-made design: the case full of what it holds, its name, size and how much fits. */
+function PresetCard({ need, preset, unit, chosen, choose }: { need: Need; preset: Preset; unit: Unit; chosen: boolean; choose: () => void }) {
+  const { design } = cachedPlan(need, preset.width, preset.height, preset.doors)
+  const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm)
+  const holds = capacityText(design, need)
+  return (
+    <button type="button" className="preset" aria-pressed={chosen} onClick={choose}>
+      <span className="preset-art">
+        <FilledFront design={design} purpose={need.id} />
+      </span>
+      <span className="preset-text">
+        <strong>{preset.name}</strong>
+        <small>{preset.detail}</small>
+        <span className="preset-size">
+          {show(preset.width)} × {show(preset.height)} {unit}
+          {holds && <b>{holds.replace(/^about /, '≈ ')}</b>}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The sizes for one need: ready-made designs to start from, then the room there is and the fronts wanted,
+ * with the finished case drawn full and live as the sizes are typed.
+ */
 function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; create: (plan: Plan) => void; size?: { width: number; height: number } }) {
   const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm)
   const [width, setWidth] = useState(show((asked ?? need.size).width))
@@ -119,6 +131,7 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
   const [tall, setTall] = useState(show(need.item.height))
   const [deep, setDeep] = useState(show(need.item.depth))
   const [doors, setDoors] = useState<Style>('none')
+  const ready = presetsFor(need.id)
   const read = (text: string, [low, high]: readonly [number, number]) => {
     const mm = parseLength(text, unit)
     return mm !== null && mm >= low && mm <= high ? mm : null
@@ -132,12 +145,10 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
   const itemDepth = item?.depth ?? null
   const plan = useMemo(() => {
     if (!complete) return last.current
-    last.current = planFor(need, {
-      width: size.width!,
-      height: size.height!,
-      doors,
-      item: itemHeight !== null && itemDepth !== null ? { height: itemHeight, depth: itemDepth } : undefined
-    })
+    last.current =
+      itemHeight !== null && itemDepth !== null
+        ? planFor(need, { width: size.width!, height: size.height!, doors, item: { height: itemHeight, depth: itemDepth } })
+        : cachedPlan(need, size.width!, size.height!, doors)
     return last.current
   }, [need, complete, size.width, size.height, doors, itemHeight, itemDepth])
   const d = plan?.design
@@ -166,128 +177,253 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
       {!ok && <em>{range(limits)}</em>}
     </label>
   )
+  // The ready-made design the sizes and doors match, if any: the plan is named after it.
+  const picked = ready.find(p => size.width === p.width && size.height === p.height && doors === p.doors)
+  const choose = (preset: Preset) => {
+    setWidth(show(preset.width))
+    setHeight(show(preset.height))
+    setDoors(preset.doors)
+  }
   return (
-    <div className="sizer" role="group" aria-label={need.title + ': sizes'}>
-      {d && <FrontThumb design={d} stale={!complete} />}
-      <div className="sizer-body">
-        <p className="sizer-why">{need.why}</p>
-        <div className="sizer-fields">
-          {item && field('Tallest item', tall, setTall, item.height !== null, LIMITS.itemHeight)}
-          {item && field('Deepest item', deep, setDeep, item.depth !== null, LIMITS.itemDepth)}
-          {field('Width you have', width, setWidth, size.width !== null, LIMITS.width)}
-          {field('Height you have', height, setHeight, size.height !== null, LIMITS.height)}
-          <div className="sizer-field">
-            <span id="sizer-fronts">Fronts</span>
-            <div className="segmented" role="group" aria-labelledby="sizer-fronts">
-              {FRONTS.map(([style, label]) => (
-                <button type="button" key={style} aria-pressed={doors === style} onClick={() => setDoors(style)}>
-                  {label}
-                </button>
-              ))}
+    <div className="planner">
+      {ready.length > 0 && (
+        <>
+          <h3 id="start-presets">
+            <span className="step-number">2</span> Pick a ready-made design
+          </h3>
+          <div className="preset-list" role="group" aria-labelledby="start-presets">
+            {ready.map(preset => (
+              <PresetCard key={preset.id} need={need} preset={preset} unit={unit} chosen={preset === picked} choose={() => choose(preset)} />
+            ))}
+          </div>
+        </>
+      )}
+      <h3 id="start-fit">
+        <span className="step-number">{ready.length ? 3 : 2}</span> {ready.length ? 'Make it fit your space' : 'Give the sizes'}
+      </h3>
+      <div className="sizer" role="group" aria-labelledby="start-fit">
+        <figure className={'sizer-preview' + (complete ? '' : ' stale')}>
+          {d && (
+            <FilledFront design={d} purpose={need.id} person label={'The finished ' + need.name.toLowerCase() + ', drawn full, beside a person 1.70 m tall'} />
+          )}
+          <figcaption>Beside a person 1.70 m tall</figcaption>
+        </figure>
+        <div className="sizer-body">
+          <p className="sizer-why">{need.why}</p>
+          <div className="sizer-fields">
+            {item && field('Tallest item', tall, setTall, item.height !== null, LIMITS.itemHeight)}
+            {item && field('Deepest item', deep, setDeep, item.depth !== null, LIMITS.itemDepth)}
+            {field('Width you have', width, setWidth, size.width !== null, LIMITS.width)}
+            {field('Height you have', height, setHeight, size.height !== null, LIMITS.height)}
+            <div className="sizer-field">
+              <span id="sizer-fronts">Doors</span>
+              <div className="segmented" role="group" aria-labelledby="sizer-fronts">
+                {FRONTS.map(([style, label]) => (
+                  <button type="button" key={style} aria-pressed={doors === style} onClick={() => setDoors(style)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+          {!complete && <p className="sizer-result waiting">Give sizes within the limits and the plan appears here.</p>}
+          {d && i && complete && (
+            <p className="sizer-result" aria-live="polite">
+              <strong>
+                {plural(d.levels / Math.max(1, d.bays.length), 'level')}
+                {d.bays.length > 1 ? ' in each of ' + d.bays.length + ' bays' : ''}
+                {holds ? ', room for ' + holds : ''}
+              </strong>
+              <span>
+                {show(i.width)} wide × {show(i.height)} tall × {show(i.depth)} deep {unit} · {plural(d.parts.length, 'board')} from{' '}
+                {plural(d.sheets.length, 'sheet')}
+              </span>
+            </p>
+          )}
+          {fit && (
+            <p className={'sizer-note' + (fit.warn ? ' warn' : '')} role={fit.warn ? 'alert' : undefined}>
+              {fit.warn && <TriangleAlert size={15} />}
+              {fit.text}
+            </p>
+          )}
+          <button
+            type="button"
+            className="button primary sizer-create"
+            disabled={!complete || !plan}
+            onClick={() =>
+              plan &&
+              create({
+                project: picked ? { ...plan.project, name: picked.name } : plan.project,
+                design: plan.design,
+                need,
+                holds,
+                note: fit?.text ?? ''
+              })
+            }
+          >
+            Create this plan <ArrowRight size={15} />
+          </button>
+          <p className="sizer-next">Next you get the drawing, every board to cut, the shopping list and the build steps.</p>
         </div>
-        {!complete && <p className="sizer-result waiting">Give sizes within the limits and the plan appears here.</p>}
-        {d && i && complete && (
-          <p className="sizer-result" aria-live="polite">
-            <strong>
-              {plural(d.levels / Math.max(1, d.bays.length), 'level')}
-              {d.bays.length > 1 ? ' in each of ' + d.bays.length + ' bays' : ''}
-              {holds ? ', room for ' + holds : ''}
-            </strong>
-            <span>
-              {show(i.width)} × {show(i.height)} × {show(i.depth)} {unit} · {plural(d.parts.length, 'board')} from {plural(d.sheets.length, 'sheet')}
-            </span>
-          </p>
-        )}
-        {fit && (
-          <p className={'sizer-note' + (fit.warn ? ' warn' : '')} role={fit.warn ? 'alert' : undefined}>
-            {fit.warn && <TriangleAlert size={15} />}
-            {fit.text}
-          </p>
-        )}
-        <button
-          type="button"
-          className="button primary sizer-create"
-          disabled={!complete || !plan}
-          onClick={() => plan && create({ project: plan.project, design: plan.design, need, holds, note: fit?.text ?? '' })}
-        >
-          Create this plan <ArrowRight size={15} />
-        </button>
       </div>
     </div>
   )
 }
 
-type Props = {
-  choose: (example: Example) => void
-  create: (plan: Plan) => void
-  close: () => void
-  unit: Unit
-  /** A need to open with, from a link such as `#for=records`, and the size that link asked for. */
-  need?: Purpose
-  size?: { width: number; height: number }
+/** A thing to store, with a small picture of a case full of it. */
+function NeedButton({ need, picked, toggle }: { need: Need; picked: boolean; toggle: () => void }) {
+  const { design } = cachedPlan(need, need.size.width, need.size.height, 'none')
+  return (
+    <button type="button" className="need" aria-pressed={picked} onClick={toggle}>
+      <span className="need-art">
+        <FilledFront design={design} purpose={need.id} doors={false} />
+      </span>
+      <span>
+        <strong>{need.title}</strong>
+        <small>{need.detail}</small>
+      </span>
+    </button>
+  )
 }
 
-/** The start screen: say what the furniture will hold, or pick one of five examples. */
-export function Welcome({ choose, create, close, unit, need: asked, size }: Props) {
-  const [picked, setPicked] = useState<Purpose | undefined>(asked)
+/** Where a link asked the start screen to open: a need, and maybe its size. A new object for every request. */
+export type StartAsk = { need: Purpose; size?: { width: number; height: number } }
+
+type Props = {
+  open: boolean
+  expand: () => void
+  collapse: () => void
+  choose: (example: Example) => void
+  create: (plan: Plan) => void
+  unit: Unit
+  /** A need to open with, from a link such as `#for=records`, and the size that link asked for. */
+  ask?: StartAsk
+}
+
+/**
+ * The start screen: say what the furniture will hold, pick a ready-made design and fit it to the space,
+ * or start from an example. Once something is chosen it folds into a slim bar over the editor, and one
+ * click on the bar opens it again as it was left.
+ */
+export function Welcome({ open, expand, collapse, choose, create, unit, ask }: Props) {
+  const [picked, setPicked] = useState<Purpose | undefined>(ask?.need)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const bar = useRef<HTMLButtonElement>(null)
+  // Focus follows the fold, so a keyboard never lands on a button that has just gone.
+  const moved = useRef(false)
   useEffect(() => {
-    if (asked) setPicked(asked)
-  }, [asked])
+    if (ask) setPicked(ask.need)
+  }, [ask])
+  useEffect(() => {
+    if (!moved.current) return
+    moved.current = false
+    if (open) heading.current?.focus({ preventScroll: true })
+    else bar.current?.focus({ preventScroll: true })
+  }, [open])
   const need = needFor(picked)
+  const hint = needs.filter(n => n.id !== 'custom')
   return (
-    <section className="welcome panel" aria-labelledby="welcome-title">
-      <div className="welcome-copy">
-        <h2 id="welcome-title">Plan it here, build it in the workshop</h2>
-        <p>
-          Say what it will hold and how much room you have. Boardform sizes the shelves, then works out every board to cut, the fittings to buy and the build
-          steps. Free, no sign-up, saved in this browser.
-        </p>
-      </div>
-      <div className="start-body">
-        <h3 id="start-needs">What will it hold?</h3>
-        <div className="need-list" role="group" aria-labelledby="start-needs">
-          {needs.map(n => {
-            const Icon = ICONS[n.id]
-            return (
-              <button type="button" className="need" key={n.id} aria-pressed={picked === n.id} onClick={() => setPicked(picked === n.id ? undefined : n.id)}>
-                <span className="need-icon">
-                  <Icon size={19} />
-                </span>
+    <>
+      {!open && (
+        <button
+          type="button"
+          ref={bar}
+          className="start-bar"
+          aria-expanded="false"
+          onClick={() => {
+            moved.current = true
+            expand()
+          }}
+        >
+          <span className="start-bar-icon">
+            <Plus size={17} />
+          </span>
+          <span className="start-bar-text">
+            <strong>Start something new</strong>
+            <small>Pick what it will hold, or start from an example</small>
+          </span>
+          <span className="start-bar-art" aria-hidden="true">
+            {hint.map(n => (
+              <span key={n.id}>
+                <FilledFront design={cachedPlan(n, n.size.width, n.size.height, 'none').design} purpose={n.id} doors={false} />
+              </span>
+            ))}
+          </span>
+          <ChevronDown size={18} className="start-bar-chevron" />
+        </button>
+      )}
+      <section className="welcome panel" id="start-panel" aria-labelledby="welcome-title" hidden={!open}>
+        <div className="welcome-copy">
+          <h2 id="welcome-title" ref={heading} tabIndex={-1}>
+            Design it here, then build it yourself
+          </h2>
+          <p>
+            Say what it will hold and how much space you have. Boardform draws the finished piece, lists every board to cut and everything to buy, then shows
+            you how to build it, one step at a time.
+          </p>
+          <ol className="start-steps">
+            <li>Choose what it will hold</li>
+            <li>Pick a ready-made design</li>
+            <li>Make it fit your space</li>
+            <li>Get the cut list, shopping list and build steps</li>
+          </ol>
+          <p className="welcome-free">Free, no sign-up. Your plan is kept in this browser.</p>
+        </div>
+        <div className="start-body">
+          <h3 id="start-needs">
+            <span className="step-number">1</span> What will it hold?
+          </h3>
+          <div className="need-list" role="group" aria-labelledby="start-needs">
+            {needs.map(n => (
+              <NeedButton key={n.id} need={n} picked={picked === n.id} toggle={() => setPicked(picked === n.id ? undefined : n.id)} />
+            ))}
+          </div>
+          {need && (
+            <Sizer
+              key={need.id + unit + (ask && need.id === ask.need ? '/' + askId(ask) : '')}
+              need={need}
+              unit={unit}
+              create={create}
+              size={ask && need.id === ask.need ? ask.size : undefined}
+            />
+          )}
+          <h3 id="start-examples">Or start from an example</h3>
+          <div className="example-list" role="group" aria-labelledby="start-examples">
+            {examples.map(example => (
+              <button type="button" className="example" key={example.id} onClick={() => choose(example)}>
+                <Pictogram id={example.id} />
                 <span>
-                  <strong>{n.title}</strong>
-                  <small>{n.detail}</small>
+                  <strong>{example.title}</strong>
+                  <small>{example.detail}</small>
                 </span>
               </button>
-            )
-          })}
+            ))}
+          </div>
         </div>
-        {need && (
-          <Sizer
-            key={need.id + unit + (need.id === asked && size ? size.width + 'x' + size.height : '')}
-            need={need}
-            unit={unit}
-            create={create}
-            size={need.id === asked ? size : undefined}
-          />
-        )}
-        <h3 id="start-examples">Or start from an example</h3>
-        <div className="example-list" role="group" aria-labelledby="start-examples">
-          {examples.map(example => (
-            <button type="button" className="example" key={example.id} onClick={() => choose(example)}>
-              <Pictogram id={example.id} />
-              <span>
-                <strong>{example.title}</strong>
-                <small>{example.detail}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <button type="button" className="icon-button welcome-close" aria-label="Close the start screen" title="Close" onClick={close}>
-        <X size={16} />
-      </button>
-    </section>
+        <button
+          type="button"
+          className="button welcome-hide"
+          aria-expanded="true"
+          aria-controls="start-panel"
+          aria-label="Hide the start screen"
+          title="Hide the start screen"
+          onClick={() => {
+            moved.current = true
+            collapse()
+          }}
+        >
+          <ChevronUp size={16} />
+          <span>Hide</span>
+        </button>
+      </section>
+    </>
   )
+}
+
+/** Each request from a link gets its own number, so following the same link twice starts the sizes afresh. */
+const asks = new WeakMap<StartAsk, number>()
+let asked = 0
+function askId(ask: StartAsk) {
+  if (!asks.has(ask)) asks.set(ask, ++asked)
+  return asks.get(ask)!
 }

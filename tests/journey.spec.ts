@@ -7,6 +7,9 @@ import { expect, type Page, test } from '@playwright/test'
  */
 const app = (page: Page) => page.locator('.app')
 const start = (page: Page) => page.locator('.welcome')
+/** The start screen folded into a bar over the editor. */
+const bar = (page: Page) => page.getByRole('button', { name: /^Start something new/ })
+const hide = (page: Page) => start(page).getByRole('button', { name: 'Hide the start screen' })
 const logo = (page: Page) => page.locator('.topbar').getByRole('link', { name: 'Boardform home' })
 const create = (page: Page) => start(page).getByRole('button', { name: /Create this plan/ })
 const result = (page: Page) => start(page).locator('.sizer-result strong')
@@ -35,7 +38,9 @@ test('say what it will hold: a record shelf sized to the room, with the records 
   await expect(start(page).locator('.sizer-note')).toHaveText('2 mm narrower than your space, so every board measures a whole millimetre.')
   expect(await fitsWidth(page)).toBe(true)
   await create(page).click()
-  await expect(start(page)).toHaveCount(0)
+  // The start screen folds into a bar; one click opens it again.
+  await expect(start(page)).toBeHidden()
+  await expect(bar(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByLabel('Project name')).toHaveValue('Record shelf')
   await expect(page.getByRole('status').filter({ hasText: /“Record shelf” is ready: .* 2 mm narrower than your space/ })).toBeVisible()
   await expect(app(page).locator('.overview')).toContainText('≈ 880 records')
@@ -62,6 +67,58 @@ test('say what it will hold: a record shelf sized to the room, with the records 
   // The new plan is one step back from what was there before.
   await app(page).getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(page.getByLabel('Project name')).not.toHaveValue('Record shelf')
+  expect(errors).toEqual([])
+})
+
+test('ready-made designs: pick one, see it full, and come back to the start screen as it was left', async ({ page }) => {
+  const errors = faults(page)
+  await page.goto('/')
+  await start(page)
+    .getByRole('button', { name: /^Shoes/ })
+    .click()
+  // The first design is the one the sizes start from.
+  const designs = start(page).getByRole('group', { name: /Pick a ready-made design/ })
+  await expect(designs.getByRole('button', { name: /^Shoe rack/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(designs.getByRole('button')).toHaveCount(4)
+  const cupboard = designs.getByRole('button', { name: /^Shoe cupboard/ })
+  await cupboard.click()
+  await expect(cupboard).toHaveAttribute('aria-pressed', 'true')
+  await expect(start(page).getByLabel('Width you have')).toHaveValue('800')
+  await expect(start(page).getByLabel('Height you have')).toHaveValue('1000')
+  await expect(start(page).getByRole('button', { name: 'Hinged doors', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(start(page).getByRole('img', { name: /The finished shoe rack, drawn full/ })).toBeVisible()
+  await expect(result(page)).toHaveText('5 levels, room for 15 pairs')
+  expect(await fitsWidth(page)).toBe(true)
+  await create(page).click()
+  await expect(start(page)).toBeHidden()
+  // The plan is named after the design, and its doors start open to show the shoes in the 3D view.
+  await expect(page.getByLabel('Project name')).toHaveValue('Shoe cupboard')
+  const open = app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'open' })
+  await expect(open).toHaveAttribute('aria-pressed', 'true')
+  const shoes = app(page).getByRole('button', { name: 'Show shoes' })
+  await expect(shoes).toHaveAttribute('aria-pressed', 'true')
+  await shoes.click()
+  await expect(shoes).toHaveAttribute('aria-pressed', 'false')
+  // Behind closed doors the shoes would not show: showing them opens the doors again.
+  await app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'closed' }).click()
+  await shoes.click()
+  await expect(shoes).toHaveAttribute('aria-pressed', 'true')
+  await expect(open).toHaveAttribute('aria-pressed', 'true')
+  // Opened again, the start screen is as it was left, ready to change one's mind.
+  await bar(page).click()
+  await expect(start(page)).toBeVisible()
+  await expect(start(page).getByRole('heading', { name: /Design it here/ })).toBeFocused()
+  await expect(start(page).getByRole('button', { name: /^Shoes/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(cupboard).toHaveAttribute('aria-pressed', 'true')
+  await start(page)
+    .getByRole('button', { name: /^Vinyl records/ })
+    .click()
+  await designs.getByRole('button', { name: /^Record cube/ }).click()
+  await expect(result(page)).toHaveText('2 levels in each of 2 bays, room for about 310 records')
+  // A reload keeps the bar folded: a returning visitor goes straight to the editor.
+  await page.reload()
+  await expect(start(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
   expect(errors).toEqual([])
 })
 
@@ -101,7 +158,7 @@ test('build mode: one step at a time, the place is kept, and the logo leads home
   await build.getByRole('link', { name: 'Boardform home' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()
-  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  await hide(page).click()
   // Leaving build mode is remembered too: the next reload opens the editor.
   await page.reload()
   await expect(app(page).getByRole('button', { name: 'Start building', exact: true })).toBeVisible()
@@ -111,8 +168,9 @@ test('build mode: one step at a time, the place is kept, and the logo leads home
   await page.getByRole('dialog').getByRole('link', { name: 'Boardform home' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(start(page)).toBeVisible()
-  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
-  await expect(start(page)).toHaveCount(0)
+  await hide(page).click()
+  await expect(start(page)).toBeHidden()
+  await expect(bar(page)).toBeFocused()
   // Home from the editor, and the project is still there behind the start screen.
   await expect(logo(page)).toBeVisible()
   await logo(page).click()
@@ -211,15 +269,18 @@ test('smoke: every button on the start screen answers, and the logo always leads
     ['Under a slope', 'Attic bookcase']
   ]) {
     await start(page)
+      .getByRole('group', { name: 'Or start from an example' })
       .getByRole('button', { name: new RegExp('^' + title) })
       .click()
-    await expect(start(page)).toHaveCount(0)
+    await expect(start(page)).toBeHidden()
     await expect(page.getByLabel('Project name')).toHaveValue(name)
-    await logo(page).click()
+    // The folded bar and the logo both open it again.
+    if (name === 'Cabinet') await bar(page).click()
+    else await logo(page).click()
     await expect(start(page)).toBeVisible()
   }
-  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
-  await expect(start(page)).toHaveCount(0)
+  await hide(page).click()
+  await expect(start(page)).toBeHidden()
   // The drawing views and the export menu answer too.
   const views = app(page).getByRole('group', { name: 'Drawing view' })
   for (const view of ['Front', 'Side', 'Plan', '3D']) {
@@ -242,7 +303,7 @@ test('smoke: every button on the start screen answers, and the logo always leads
 test('the page for a mistyped address shows the way home', async ({ page }) => {
   // Someone who has been here before, so the start screen no longer opens by itself.
   await page.goto('/')
-  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  await hide(page).click()
   await page.goto('/404.html')
   await expect(page.getByRole('heading', { name: "This page doesn't exist" })).toBeVisible()
   await page.getByRole('link', { name: 'Boardform home' }).click()
@@ -253,7 +314,8 @@ test('the page for a mistyped address shows the way home', async ({ page }) => {
   await page.goto('/404.html')
   await page.getByRole('link', { name: 'Open Boardform' }).click()
   await expect(app(page)).toBeVisible()
-  await expect(start(page)).toHaveCount(0)
+  await expect(start(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
 })
 
 test('plan pages lead into the planner at the size picked, and home by the logo', async ({ page }) => {
@@ -274,7 +336,7 @@ test('plan pages lead into the planner at the size picked, and home by the logo'
   await page.getByRole('link', { name: 'Size it to my wall' }).first().click()
   await expect(start(page).getByRole('button', { name: /^Books/ })).toHaveAttribute('aria-pressed', 'true')
   // The logo leads to the start screen, also for someone who closed it on an earlier visit.
-  await start(page).getByRole('button', { name: 'Close the start screen' }).click()
+  await hide(page).click()
   await page.goto('/pantry-shelf-plans/')
   await page.getByRole('banner').getByRole('link', { name: 'Boardform home' }).click()
   await expect(start(page).getByRole('heading', { name: 'What will it hold?' })).toBeVisible()

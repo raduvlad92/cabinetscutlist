@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import type { Item } from './contents'
 import { fmt, round, type Box, type Design, type Part } from './model'
 import { IsoView } from './IsoView'
 import { PlanView } from './PlanView'
@@ -23,6 +24,8 @@ type Props = {
   onMove?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end' | 'step' | 'cancel', large?: boolean) => void
   /** The main stage: the 3D view is the interactive WebGL one. Print and build steps use the drawn view. */
   interactive?: boolean
+  /** What the case holds, shown in the interactive 3D view only. */
+  items?: Item[]
 }
 
 // three.js is loaded only when the interactive view is first shown.
@@ -43,6 +46,7 @@ function Live3D(props: Props) {
         onSelect={props.onSelect}
         outline={props.outline}
         fresh={props.fresh}
+        items={props.items}
         onUnavailable={() => setUnavailable(true)}
       />
     </Suspense>

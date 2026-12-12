@@ -7,6 +7,8 @@ import {
   CircleAlert,
   CloudCheck,
   CloudOff,
+  Eye,
+  EyeOff,
   FileDown,
   Grid2X2,
   Layers,
@@ -28,7 +30,8 @@ import { buildPack } from '../buildpack'
 import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
 import type { Example } from '../examples'
-import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Purpose, type Shelf, type Style } from '../model'
+import { contents } from '../contents'
+import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Shelf, type Style } from '../model'
 import { capacityText, kindFor, LIMITS, needFor, needs } from '../needs'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
 import { BuildMode } from '../pack/BuildMode'
@@ -42,7 +45,7 @@ import { insertShelf, shelfStep, snapShelf, wholeWidth } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
 import { markTyping, useProject } from './useProject'
-import { firstVisit, markWelcomeSeen, Welcome, type Plan } from './Welcome'
+import { firstVisit, markWelcomeSeen, type Plan, type StartAsk, Welcome } from './Welcome'
 
 const ControlsPane = memo(Controls)
 const OutputsPane = memo(Outputs)
@@ -81,7 +84,8 @@ export function App() {
   const ready = useRef('')
   const [conversion, setConversion] = useState<{ doors: Style; reuse: boolean } | null>(null)
   const [printing, setPrinting] = useState<false | 'plan' | 'labels' | 'cutting'>(false)
-  const [welcome, setWelcome] = useState(firstVisit)
+  /** The start screen is open on a first visit; after that it waits, folded into a bar, over the editor. */
+  const [startOpen, setStartOpen] = useState(firstVisit)
   const [packOpen, setPackOpen] = useState(false)
   // Build mode comes back after a reload in the same tab: a phone on the bench reloads pages it had put to sleep.
   const [buildOpen, setBuildOpenState] = useState(() => {
@@ -100,8 +104,7 @@ export function App() {
       /* private mode: build mode simply does not come back after a reload */
     }
   })
-  const [startNeed, setStartNeed] = useState<Purpose>()
-  const [startSize, setStartSize] = useState<{ width: number; height: number }>()
+  const [startAsk, setStartAsk] = useState<StartAsk>()
   const [prefs, setPrefs] = usePackPrefs()
   const importInput = useRef<HTMLInputElement>(null)
   const stage = useRef<HTMLElement>(null)
@@ -144,6 +147,13 @@ export function App() {
     [enabled, design, prefs.cutting, need]
   )
   const holds = need && enabled ? capacityText(design, need) : ''
+  // The 3D view shows the case full of what it was made for, until that is switched off.
+  const [showItems, setShowItems] = useState(true)
+  const itemWord = need ? (need.id === 'custom' ? 'boxes' : need.stuff) : ''
+  const items = useMemo(
+    () => (need && showItems && view === 'assembly' && design.intent.form === 'case' ? contents(design, need.id) : undefined),
+    [need, showItems, view, design]
+  )
   const selection = (design.parts.some(p => p.id === selected) ? selected : '') || design.parts.find(p => p.role === 'Shelf')?.id || ''
   // Until a part is picked, the caption and lists name the first shelf but the drawing marks nothing, so
   // a fresh project shows no outline through its closed doors.
@@ -222,14 +232,13 @@ export function App() {
     setFronts('closed')
     showStage()
   })
-  const closeWelcome = useEvent(() => {
-    setWelcome(false)
-    setStartNeed(undefined)
-    setStartSize(undefined)
+  /** Fold the start screen into its bar. It keeps what was picked, so opening it again carries on. */
+  const foldStart = useEvent(() => {
+    setStartOpen(false)
     markWelcomeSeen()
   })
   const openExamples = useEvent(() => {
-    setWelcome(true)
+    setStartOpen(true)
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   })
   /** The logo leads home from anywhere: back to the editor with the start screen on top. */
@@ -252,7 +261,7 @@ export function App() {
     setView('assembly')
     setTab('cuts')
     setMessage(edited ? 'Started a new project from the “' + example.title + '” example. Undo brings back your previous one.' : '')
-    closeWelcome()
+    foldStart()
     showStage()
   })
   /** Start from what the furniture will hold. Like an example, it is one undo step. */
@@ -264,7 +273,8 @@ export function App() {
     setBay(0)
     setInvalid({})
     setOptionIndex(0)
-    setFronts('closed')
+    // Doors start open, so the 3D view shows what the plan was made to hold.
+    setFronts(plan.design.doors.length ? 'open' : 'closed')
     setView('assembly')
     setTab('cuts')
     const bays = plan.design.bays.length
@@ -280,7 +290,7 @@ export function App() {
       'Change any size and the shelves refit.' +
       (edited ? ' Undo brings back your previous project.' : '')
     setMessage(ready.current)
-    closeWelcome()
+    foldStart()
     showStage()
   })
   const apply = useEvent(() => {
@@ -398,8 +408,7 @@ export function App() {
     setBay(0)
     setInvalid({})
     setOptionIndex(0)
-    setWelcome(false)
-    markWelcomeSeen()
+    foldStart()
     setMessage('Opened a shared project, now saved in this browser.' + (edited ? ' Undo brings back the one you had.' : ''))
   })
 
@@ -439,8 +448,7 @@ export function App() {
         }
         const width = side('w', LIMITS.width)
         const height = side('h', LIMITS.height)
-        setStartNeed(asked.id)
-        setStartSize(width && height ? { width, height } : undefined)
+        setStartAsk({ need: asked.id, size: width && height ? { width, height } : undefined })
         home()
         return
       }
@@ -596,7 +604,7 @@ export function App() {
           </button>
         </div>
       )}
-      {welcome && <Welcome choose={start} create={create} close={closeWelcome} unit={unit} need={startNeed} size={startSize} />}
+      <Welcome open={startOpen} expand={openExamples} collapse={foldStart} choose={start} create={create} unit={unit} ask={startAsk} />
       <main className="workspace">
         <ErrorBoundary label="The settings" resetKey={intent}>
           <ControlsPane
@@ -630,6 +638,22 @@ export function App() {
                   </button>
                 ))}
               </div>
+              {need && caseDrawing && view === 'assembly' && (
+                <button
+                  type="button"
+                  className="contents-toggle"
+                  aria-pressed={showItems}
+                  title={showItems ? 'Hide the ' + itemWord + ' on the shelves' : 'Show the ' + itemWord + ' on the shelves'}
+                  onClick={() => {
+                    setShowItems(!showItems)
+                    // Behind closed doors the things would not show: the doors open to show them.
+                    if (!showItems && fronts === 'closed' && design.doors.length) setFronts('open')
+                  }}
+                >
+                  {showItems ? <Eye size={14} /> : <EyeOff size={14} />}
+                  Show {itemWord}
+                </button>
+              )}
               {caseDrawing && design.intent.doors !== 'none' && (
                 <div className="front-toolbar">
                   <span id="fronts-label">Fronts</span>
@@ -669,6 +693,7 @@ export function App() {
                   outline={outline}
                   bay={drawingBay}
                   fresh={diff?.added}
+                  items={items}
                   onMove={moveShelf}
                 />
               </ErrorBoundary>
