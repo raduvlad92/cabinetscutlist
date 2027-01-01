@@ -144,6 +144,20 @@ test('a window left clear splits the wardrobe: each piece is measured by itself 
   assert.match(split.setting!.met[0].note, new RegExp('The furniture fills the other ' + (pieces[0].width + pieces[1].width) + ' of 2400 mm'))
 })
 
+test('a covered radiator under a window stays free, and is not said to heat the cupboard', () => {
+  const d = built(
+    wardrobe([
+      { kind: 'window', at: 600, width: 1200 },
+      { kind: 'radiator', at: 800, width: 800, cover: true }
+    ])
+  )
+  const radiator = d.setting!.met[1]
+  assert.equal(radiator.state, 'clear')
+  assert.ok(!radiator.warn)
+  assert.match(radiator.note, /stays free here/)
+  assert.ok(!d.parts.some(p => p.role === 'Access panel'))
+})
+
 test('a room higher than a board is long gets a wardrobe that stops short of its ceiling', () => {
   for (const height of [2550, 3000, 3500]) {
     const { design } = planFor(clothes, { width: 2400, height, doors: 'hinged', room: { left: true, right: true } })

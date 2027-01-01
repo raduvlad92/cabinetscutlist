@@ -422,6 +422,12 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
       m.note = 'Left clear: nothing is built in front of it.' + (shorter ? ' The furniture fills the other ' + fmt(fills) + ' of ' + fmt(W) + ' mm.' : '')
       continue
     }
+    // A radiator under a window: the window already keeps the furniture away from both.
+    if (thing.on === 'back' && !stretches(d).some(s => overlap(s.x, s.x + s.width, b.x, b.x + b.w) > EPS)) {
+      m.state = 'clear'
+      m.note = 'It stays free here: nothing is built at this spot, because something else on the wall is left clear.'
+      continue
+    }
     m.state = 'reach'
     if (board) {
       m.note = 'Hidden behind ' + board.id + ', a board that comes off with its screws.'
