@@ -281,7 +281,11 @@ export function DesignPhase(props: Props) {
                 setTugged('')
               }}
               bending={bending}
-              setBending={setBending}
+              setBending={on => {
+                setBending(on)
+                // Behind closed doors nothing would be seen of it.
+                if (on && fronts === 'closed' && doors) setFronts('open')
+              }}
               verdicts={said}
               balance={weight}
               fixed={fixed}

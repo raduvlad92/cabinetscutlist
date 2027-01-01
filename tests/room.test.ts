@@ -141,7 +141,7 @@ test('a window left clear splits the wardrobe: each piece is measured by itself 
   assert.equal(pieces.length, 2)
   const bare = Math.round(pieces[1].x - pieces[0].x - pieces[0].width)
   assert.ok(bare >= 400, 'the window is between them')
-  assert.match(split.setting!.met[0].note, new RegExp('That leaves ' + bare + ' mm of the wall without furniture'))
+  assert.match(split.setting!.met[0].note, new RegExp('The furniture fills the other ' + (pieces[0].width + pieces[1].width) + ' of 2400 mm'))
 })
 
 test('a room higher than a board is long gets a wardrobe that stops short of its ceiling', () => {

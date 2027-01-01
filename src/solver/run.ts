@@ -380,15 +380,6 @@ function join(d: Design, c: Design, dx: number, letter: string, start: number, n
   d.levels += c.levels
 }
 
-/** How wide the bare stretch of wall at `x` is, between the furniture on both sides or its end and the rest. */
-function bareAt(d: Design, x: number): number {
-  const built = stretches(d)
-  if (built.some(s => x > s.x && x < s.x + s.width)) return 0
-  const from = Math.max(0, ...built.filter(s => s.x + s.width <= x).map(s => s.x + s.width))
-  const to = Math.min(d.width, ...built.filter(s => s.x >= x).map(s => s.x))
-  return Math.round(to - from)
-}
-
 /** Say what became of everything in the room: out of the way, left clear, built around, or covered and how to reach it. */
 function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
   const W = i.width
@@ -426,8 +417,9 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
     }
     if (!thing.cover || !k.mayCover) {
       m.state = 'clear'
-      const bare = thing.on === 'back' ? bareAt(d, b.x + b.w / 2) : 0
-      m.note = 'Left clear: nothing is built in front of it.' + (bare > 30 ? ' That leaves ' + fmt(bare) + ' mm of the wall without furniture.' : '')
+      const fills = Math.round(stretches(d).reduce((sum, s) => sum + s.width, 0))
+      const shorter = thing.on === 'back' && W - fills > 30
+      m.note = 'Left clear: nothing is built in front of it.' + (shorter ? ' The furniture fills the other ' + fmt(fills) + ' of ' + fmt(W) + ' mm.' : '')
       continue
     }
     m.state = 'reach'
@@ -446,7 +438,12 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
       m.warn = true
       m.note =
         (panels.length
-          ? where.replace(/, \d+ mm up: $/, ': ') + 'lift out ' + (panels.length > 1 ? 'the panels ' : 'the panel ') + list(panels) + ' to reach it. '
+          ? where.replace(/, \d+ mm up: $/, ': ') +
+            'lift out the ' +
+            (panels.length > 1 ? 'panels' : 'panel') +
+            ' at the back (' +
+            list(panels) +
+            ' in the cut list) to reach it. '
           : '') + 'A covered radiator heats the cupboard, not the room, and can dry or warp wood: keep it turned low or off.'
     } else if (thing.kind === 'vent') {
       m.warn = true

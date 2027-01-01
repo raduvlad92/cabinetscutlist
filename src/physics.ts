@@ -213,7 +213,7 @@ export function verdicts(d: Design, fill: Fill, load: ShelfLoad = ROW): Verdict[
         fmt(b.at) +
         ' mm up tips it over' +
         (b.child ? ', and so does a child ' + (d.doors.some(x => x.hand) ? 'hanging on a door' : 'climbing the shelves') : '') +
-        '. The wall angles in the plan stop that.'
+        '. The plan fixes it to the wall with steel angles, which stops that.'
     })
   return out
 }

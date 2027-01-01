@@ -183,7 +183,16 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
     if (clothes && taller < 0 && i.height >= TALLEST - 10)
       return {
         warn: false,
-        text: show(i.height) + ' ' + unit + ' tall is as high as boards from a standard sheet reach. It leaves ' + show(-taller) + ' ' + unit + ' above it.'
+        text:
+          'Boards from a standard sheet reach ' +
+          show(i.height) +
+          ' ' +
+          unit +
+          ', so it is made that tall and leaves ' +
+          show(-taller) +
+          ' ' +
+          unit +
+          ' free above it.'
       }
     if (wider > 0 || taller > 0) return { warn: true, text: 'Larger than the space you gave: ' + made + ' is the smallest case that can be built for this.' }
     if (taller === 0 && wider < 0 && wider >= -12)
