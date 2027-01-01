@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ceilingProfile, ceilingValid } from '../ceiling'
 import type { Item } from '../contents'
-import { fmt, type Box, type Design, type Hardware, type Part } from '../model'
+import { fmt, stretches, type Box, type Design, type Hardware, type Part } from '../model'
 import { type Bend, curve } from '../physics'
 import { ina, openBox, pull } from '../shapes'
 import { type Body, buildContents } from './contents3d'
@@ -465,7 +465,7 @@ function dimensions(d: Design, selected?: string): Dimension[] {
     ]
   }
   const list: Dimension[] = [
-    { a: [0, 0, 0], b: [d.width, 0, 0], offset: [0, 0, -gap], label: fmt(d.width) + ' mm' },
+    ...stretches(d).map(s => ({ a: [s.x, 0, 0], b: [s.x + s.width, 0, 0], offset: [0, 0, -gap], label: fmt(s.width) + ' mm' }) as Dimension),
     { a: [d.width, 0, 0], b: [d.width, 0, d.depth], offset: [gap, 0, 0], label: fmt(d.depth) + ' mm' }
   ]
   const side = d.parts.filter(p => p.role === 'Side' && p.shape).at(-1)

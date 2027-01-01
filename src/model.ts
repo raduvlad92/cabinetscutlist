@@ -324,3 +324,18 @@ export function frameProject(i: Intent, doors: Style, reuse: boolean): Intent {
     shelves: shelves.map(s => ({ ...s, y: round(320 + s.y - bottom), fixed: true, reuse, reuseThickness: reuse ? t : undefined }))
   }
 }
+
+/**
+ * The stretches of the width that are built on, from left to right. Furniture that leaves a window or a radiator
+ * clear is in two pieces with bare wall between them, and each is as wide as it is, not as wide as the whole.
+ */
+export function stretches(d: Pick<Design, 'parts' | 'width'>): { x: number; width: number }[] {
+  const out: { x: number; end: number }[] = []
+  for (const { box: b } of [...d.parts].sort((p, q) => p.box.x - q.box.x)) {
+    const last = out.at(-1)
+    if (last && b.x <= last.end + 30) last.end = Math.max(last.end, b.x + b.w)
+    else out.push({ x: b.x, end: b.x + b.w })
+  }
+  const whole = out.length < 2 && (!out[0] || (out[0].x < 30 && out[0].end > d.width - 30))
+  return whole ? [{ x: 0, width: d.width }] : out.map(s => ({ x: round(s.x), width: round(s.end - s.x) }))
+}

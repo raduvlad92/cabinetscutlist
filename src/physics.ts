@@ -205,7 +205,7 @@ export function verdicts(d: Design, fill: Fill, load: ShelfLoad = ROW): Verdict[
       text:
         'It weighs ' +
         b.total +
-        ' kg like this. Standing loose' +
+        ' kg with everything in it. Standing loose' +
         (d.doors.some(x => x.hand) ? ' with its doors open' : '') +
         ', a pull of ' +
         b.pull +

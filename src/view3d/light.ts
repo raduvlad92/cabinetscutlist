@@ -34,6 +34,13 @@ function windowFrame() {
 
 export type Light = ReturnType<typeof createLight>
 
+/** Whether pictures are worked out by the processor because there is no graphics chip, or none the browser may use. */
+export function drawnInSoftware(gl: WebGLRenderingContext | WebGL2RenderingContext | null): boolean {
+  if (!gl) return false
+  const named = gl.getExtension('WEBGL_debug_renderer_info')
+  return /swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))
+}
+
 /**
  * The light in the scene. While something moves it is a sun with one shadow and a plain sky. Once the picture
  * is still, many samples are gathered over the next second: the sun from slightly different places, which
@@ -41,6 +48,8 @@ export type Light = ReturnType<typeof createLight>
  * gaps under shelves and the foot of the furniture the way daylight does.
  */
 export function createLight(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  // Without a graphics chip every sample costs a large part of a second: the plain light is the picture then.
+  const software = drawnInSoftware(renderer.getContext())
   const sky = new THREE.HemisphereLight('#ffffff', '#9fb5aa', 1.25)
   const sun = new THREE.DirectionalLight('#fff6e8', 2.6)
   const dome = new THREE.DirectionalLight('#eef4ff', 0)
@@ -50,7 +59,8 @@ export function createLight(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     lamp.shadow.bias = -0.0005
     lamp.shadow.normalBias = 5
   }
-  sun.shadow.mapSize.set(2048, 2048)
+  if (software) dome.castShadow = false
+  sun.shadow.mapSize.setScalar(software ? 1024 : 2048)
   dome.shadow.mapSize.set(1024, 1024)
   sun.shadow.radius = 5
   // The sun comes in through a window on the open side of the room: a frame that is never seen, only its shadow.
@@ -68,10 +78,6 @@ export function createLight(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   let shown = false
   let slow = 0
   let limit = SAMPLES
-  // Without a graphics chip every sample costs a large part of a second: the plain light is the picture then.
-  const gl = renderer.getContext()
-  const named = gl.getExtension('WEBGL_debug_renderer_info')
-  const software = /swiftshader|llvmpipe|software|basic render/i.test(String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))
   let before = 0
 
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
@@ -110,7 +116,8 @@ export function createLight(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   /** The plain light of a moving picture. */
   const plain = () => {
     pane.visible = false
-    sky.intensity = room ? 1.9 : 1.25
+    // The room's own reflections are left out without a graphics chip, and the sky makes up for their light.
+    sky.intensity = room ? (software ? 2.3 : 1.9) : 1.25
     fill.intensity = room ? 0.6 : 0.55
     light(sun, room ? 1.9 : 2.6)
     light(dome, 0)

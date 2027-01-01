@@ -1,5 +1,5 @@
 import type { Profiles } from '../catalogue'
-import { fmt, lift as liftOf, round, type Box, type Design, type Intent, type Issue, type Met, type Part } from '../model'
+import { fmt, lift as liftOf, round, stretches, type Box, type Design, type Intent, type Issue, type Met, type Part } from '../model'
 import { isSolid, kindInfo, MIN_CASE, type Site, spaces, type Thing } from '../room'
 import { caseCover } from './bays'
 import { type Candidate, evaluateCase } from './case'
@@ -380,6 +380,15 @@ function join(d: Design, c: Design, dx: number, letter: string, start: number, n
   d.levels += c.levels
 }
 
+/** How wide the bare stretch of wall at `x` is, between the furniture on both sides or its end and the rest. */
+function bareAt(d: Design, x: number): number {
+  const built = stretches(d)
+  if (built.some(s => x > s.x && x < s.x + s.width)) return 0
+  const from = Math.max(0, ...built.filter(s => s.x + s.width <= x).map(s => s.x + s.width))
+  const to = Math.min(d.width, ...built.filter(s => s.x >= x).map(s => s.x))
+  return Math.round(to - from)
+}
+
 /** Say what became of everything in the room: out of the way, left clear, built around, or covered and how to reach it. */
 function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
   const W = i.width
@@ -417,7 +426,8 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
     }
     if (!thing.cover || !k.mayCover) {
       m.state = 'clear'
-      m.note = 'Left clear: nothing is built in front of it.'
+      const bare = thing.on === 'back' ? bareAt(d, b.x + b.w / 2) : 0
+      m.note = 'Left clear: nothing is built in front of it.' + (bare > 30 ? ' That leaves ' + fmt(bare) + ' mm of the wall without furniture.' : '')
       continue
     }
     m.state = 'reach'

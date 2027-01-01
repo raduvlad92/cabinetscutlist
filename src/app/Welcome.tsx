@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Unit } from '../Controls'
 import { examples, type Example } from '../examples'
 import { fmt, parseLength, type Design, type Project, type Purpose, type Style } from '../model'
-import { capacityText, LIMITS, limitsFor, needFor, needs, planFor, type Need, type RoomAsk } from '../needs'
+import { capacityText, LIMITS, limitsFor, needFor, needs, planFor, TALLEST, type Need, type RoomAsk } from '../needs'
 import { presetsFor, type Preset } from '../presets'
 import { storageKey } from '../project'
 import { FilledFront } from './FilledFront'
@@ -180,6 +180,11 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
     const wider = i.width - size.width!
     const taller = i.height - size.height!
     const made = show(i.width) + ' × ' + show(i.height) + ' ' + unit
+    if (clothes && taller < 0 && i.height >= TALLEST - 10)
+      return {
+        warn: false,
+        text: show(i.height) + ' ' + unit + ' tall is as high as boards from a standard sheet reach. It leaves ' + show(-taller) + ' ' + unit + ' above it.'
+      }
     if (wider > 0 || taller > 0) return { warn: true, text: 'Larger than the space you gave: ' + made + ' is the smallest case that can be built for this.' }
     if (taller === 0 && wider < 0 && wider >= -12)
       return { warn: false, text: show(-wider) + ' ' + unit + ' narrower than your space, so every board measures a whole millimetre.' }

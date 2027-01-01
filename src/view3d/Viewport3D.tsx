@@ -1,7 +1,7 @@
 import { MoveHorizontal, RotateCcw } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { Item } from '../contents'
-import { fmt, type Design, type Look } from '../model'
+import { stretches, fmt, type Design, type Look } from '../model'
 import type { Balance, Bend } from '../physics'
 import { kindInfo } from '../room'
 import { KindIcon } from '../art/kinds'
@@ -245,9 +245,10 @@ export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect
           {design.intent.form === 'case' &&
             (() => {
               const p = project([design.width * 0.24, 0, -200])
-              // On a narrow piece it moves over, so it does not cover the width.
-              const gap = room.sizes ? project([design.width * 0.5, 0, -200]).x - p.x : 99
-              const x = Math.max(30, p.x - Math.max(0, 78 - gap))
+              // It moves over where it would cover a width that is written there.
+              const widths = room.sizes ? stretches(design).map(s => project([s.x + s.width / 2, 0, -200]).x) : []
+              const under = widths.find(at => Math.abs(at - p.x) < 78)
+              const x = under === undefined ? p.x : under > 108 ? under - 78 : under + 78
               return (
                 <button
                   type="button"

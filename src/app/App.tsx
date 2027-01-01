@@ -320,7 +320,7 @@ export function App() {
       (edited ? ' Undo brings back your previous project.' : '')
     setMessage(ready.current)
     const said = ready.current
-    setTimeout(() => setMessage(now => (now === said ? '' : now)), 12000)
+    setTimeout(() => setMessage(now => (now === said ? '' : now)), 20000)
     setPhase('design', false)
     foldStart()
     showStage()
@@ -808,9 +808,14 @@ export function App() {
                 </div>
               ))}
             </div>
-            <a href="#workshop" className="button mobile-list">
-              Cut list and shopping <ArrowDown size={16} />
-            </a>
+            <nav className="mobile-list" aria-label="On this page">
+              <a href="#workshop" className="button">
+                Cut list <ArrowDown size={16} />
+              </a>
+              <a href="#settings" className="button">
+                Settings <ArrowDown size={16} />
+              </a>
+            </nav>
             {pack && <PackCard pack={pack} open={openPack} build={openBuild} />}
             {incomplete.length > 0 && (
               <div className="notice alert" role="status">

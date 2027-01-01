@@ -108,6 +108,11 @@ export function Outputs({ design: d, status, current, enabled, selected, select,
                       <span>
                         <strong>{label}</strong>
                         <small>{ids.join(', ')}</small>
+                        {!!p.cutouts?.length && (
+                          <small className="cut-openings">
+                            {p.cutouts.length} {p.cutouts.length === 1 ? 'cut-out' : 'cut-outs'} to saw
+                          </small>
+                        )}
                       </span>
                       <span className="qty">{ids.length}</span>
                       <span className="cut-dims">

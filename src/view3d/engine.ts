@@ -19,7 +19,7 @@ import {
   swingStep
 } from '../physics'
 import { placeBody } from './contents3d'
-import { createLight, type Light } from './light'
+import { createLight, drawnInSoftware, type Light } from './light'
 import { createMaterials, STAGE } from './materials'
 import { settingOf } from './room3d'
 import { buildModel, disposeModel, flexTo, type Model, type ModelOptions } from './scene'
@@ -57,9 +57,15 @@ export type Engine = ReturnType<typeof createEngine>
  * moves; once all is still the picture settles into soft daylight.
  */
 export function createEngine(element: HTMLElement, handlers: Handlers) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  // Without a graphics chip every frame takes a good part of a second: the picture is then drawn smaller, and
+  // everything goes straight to where it comes to rest instead of moving there.
+  const probe = document.createElement('canvas').getContext('webgl')
+  const software = drawnInSoftware(probe)
+  probe?.getExtension('WEBGL_lose_context')?.loseContext()
+  const renderer = new THREE.WebGLRenderer({ antialias: !software, alpha: true, powerPreference: 'high-performance' })
+  const still = software || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  let sharpness = Math.min(window.devicePixelRatio || 1, software ? 0.75 : 2)
+  renderer.setPixelRatio(sharpness)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
   const canvas = renderer.domElement
@@ -143,7 +149,7 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
       leaves.set(leaf.id, next)
       moving = true
       // A door that swings drags air past the clothes behind it, which pulls them after it.
-      if (!leaf.turn || Math.abs(next.speed) < 0.2) continue
+      if (still || !leaf.turn || Math.abs(next.speed) < 0.2) continue
       const reach = leaf.width * 1.3
       model.bodies.forEach((body, n) => {
         const near = 1 - Math.abs(body.x - leaf.home - Math.sign(leaf.turn) * -leaf.width * 0.5) / reach
@@ -234,14 +240,29 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
     model.body.position.copy(pivot).sub(pivot.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), lean.angle))
   }
 
+  /** A picture that cannot keep up while it moves is drawn a little less sharp. */
+  let heavy = 0
+  function ease(since: number) {
+    heavy = since > 75 && since < 1500 ? heavy + 1 : Math.max(0, heavy - 1)
+    if (heavy < 6 || software || sharpness <= 0.75) return
+    heavy = 0
+    sharpness = Math.max(0.75, sharpness * 0.7)
+    renderer.setPixelRatio(sharpness)
+    light.resize()
+  }
+
   function tick(now: number) {
     frame = 0
-    const dt = Math.min(0.034, (now - (last || now)) / 1000)
+    const since = last ? now - last : 0
     last = now
-    const moving = step(dt)
+    // A slow machine draws fewer frames, not slower ones: time is caught up with in small steps.
+    let moving = false
+    for (let left = Math.min(0.25, since / 1000), first = true; first || left > 0.001; left -= 0.034, first = false)
+      moving = step(Math.min(0.034, Math.max(0, left))) || moving
     const turning = controls.update()
     for (const hide of model?.hides ?? []) hide.object.visible = !hide.behind(camera.position)
     if (moving || turning || !inRoom) {
+      if (moving || turning) ease(since)
       light.restart()
       light.draw(camera)
       handlers.frame()
@@ -483,7 +504,7 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
       if (room !== inRoom || !model) {
         inRoom = room
         scene.background = room ? materials.backdrop : null
-        if (room && !environment) {
+        if (room && !environment && !software) {
           const maker = new THREE.PMREMGenerator(renderer)
           environment = maker.fromScene(new RoomEnvironment(), 0.03).texture
           maker.dispose()
@@ -505,7 +526,7 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
       scene.add(model.root)
       adopt(model)
       pose()
-      pendulums = model.bodies.map((body, n) => ({ angle: 0, speed: options.settle ? Math.sin(n * 5.3) * 0.6 : 0, length: body.length }))
+      pendulums = model.bodies.map((body, n) => ({ angle: 0, speed: options.settle && !still ? Math.sin(n * 5.3) * 0.6 : 0, length: body.length }))
       drops = model.bodies.map((body, n) =>
         options.settle && !still
           ? { above: body.hangs ? 10 : 90 + (n % 5) * 14, speed: 0, wait: (body.x / Math.max(1, design.width)) * 0.35 + (n % 7) * 0.018 }

@@ -137,7 +137,7 @@ export function Controls({
   )
   const evenly = () => update(spaceEvenly(i, design))
   return (
-    <aside className="controls panel" aria-label="Project controls" data-active={active}>
+    <aside id="settings" className="controls panel" aria-label="Project controls" data-active={active}>
       <div className="pane-heading">
         <span className="pane-icon">
           <Settings2 size={17} />

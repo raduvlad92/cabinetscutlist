@@ -42,7 +42,8 @@ export const needs: Need[] = [
     span: 1000,
     unit: { one: 'hanger', many: 'hangers', width: 45 },
     size: { width: 2400, height: 2400 },
-    limits: { width: [600, 6000], height: [1200, 2500] },
+    // A room may be higher than a board is long: the wardrobe then stops short of its ceiling.
+    limits: { width: [600, 6000], height: [1200, 3500] },
     why: 'A coat on a hanger is about 520 mm from sleeve to sleeve, so the case is 600 mm deep behind its doors. Long coats hang 1450 mm, shirts and jackets 950 mm, so one rail fits the first and two rails the second. A wide wardrobe is made as cases side by side that two people can carry.'
   },
   {
@@ -161,6 +162,9 @@ export function roomFor(i: Intent, room: RoomAsk | undefined): Site {
   return { ...base, things, nextId: things.length + 1 }
 }
 
+/** The tallest wardrobe whose sides come out of a 2440 mm sheet and stand on an 80 mm plinth. */
+export const TALLEST = 2500
+
 /** A wardrobe of a size: cases on a plinth with rails and shelves for clothes, standing in its room. */
 export function wardrobe(need: Need, request: NeedRequest): Intent {
   const limits = limitsFor(need)
@@ -168,7 +172,7 @@ export function wardrobe(need: Need, request: NeedRequest): Intent {
     ...defaultIntent,
     form: 'case',
     width: within(request.width, limits.width),
-    height: within(request.height, limits.height),
+    height: Math.min(TALLEST, within(request.height, limits.height)),
     // Two sliding leaves pass one another in front of the hangers, which takes more room than hinged doors.
     depth: request.doors === 'sliding' ? 670 : 600,
     doors: request.doors,
@@ -182,7 +186,8 @@ export function wardrobe(need: Need, request: NeedRequest): Intent {
     base: { kind: 'plinth', height: 80, setback: 25 },
     rules: { ...defaultIntent.rules, load: need.load, span: need.span, doorWidth: 600, grid: 1 }
   }
-  return { ...intent, site: roomFor(intent, request.room) }
+  const site = roomFor(intent, request.room)
+  return { ...intent, site: { ...site, height: Math.max(site.height, within(request.height, limits.height)) } }
 }
 
 /**

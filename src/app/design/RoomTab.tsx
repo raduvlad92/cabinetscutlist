@@ -229,7 +229,7 @@ function ThingCard({
       {met?.note && (
         <p className={'met-note' + (met.warn ? ' warn' : '')} aria-live="polite">
           {met.warn && <TriangleAlert size={15} />}
-          <span>{met.note.replace(/\bbay (\d)/g, 'column $1')}</span>
+          <span>{met.note.replace(/\bbay (\d+)/g, 'column $1 from the left')}</span>
         </p>
       )}
       <h4>Where is it?</h4>

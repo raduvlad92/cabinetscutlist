@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react'
-import { fmt, round, type Box, type Design, type Part } from './model'
+import { fmt, round, stretches, type Box, type Design, type Part } from './model'
 import { ina, openBox } from './shapes'
 import { rove, tabStop } from './roving'
 import { Cut, Outline, roomRound } from './roomLines'
@@ -246,7 +246,9 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
         />
       ))}
       {fill}
-      {dimension(P(0, D), P(d.width, D), fmt(d.width) + ' mm', 24 + (back - z0 - D) * scale)}
+      {stretches(d).map(s => (
+        <g key={'w' + s.x}>{dimension(P(s.x, D), P(s.x + s.width, D), fmt(s.width) + ' mm', 24 + (back - z0 - D) * scale)}</g>
+      ))}
       {dimension(P(0, 0), P(0, D), fmt(D) + ' mm', 30)}
       {notes}
       <text className="plan-caption" x="330" y="378" textAnchor="middle">

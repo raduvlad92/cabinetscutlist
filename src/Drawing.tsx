@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Item } from './contents'
-import { fmt, round, type Box, type Design, type Part } from './model'
+import { fmt, round, stretches, type Box, type Design, type Part } from './model'
 import { IsoView } from './IsoView'
 import { PlanView } from './PlanView'
 import { ina, openBox, pull } from './shapes'
@@ -387,7 +387,9 @@ function Elevation({
       </g>
     )
   } else if (!wall) {
-    if (!side) dim.push(<g key="w">{dimension(project(0, d.height, 0), project(d.width, d.height, 0), fmt(d.width) + ' mm', 29)}</g>)
+    if (!side)
+      for (const s of stretches(d))
+        dim.push(<g key={'w' + s.x}>{dimension(project(s.x, d.height, 0), project(s.x + s.width, d.height, 0), fmt(s.width) + ' mm', 29)}</g>)
     // In section the front is on the left. Open leaves swing out there, so the heights stand clear of them;
     // under a slope the depth goes below the floor and the openings to the front, leaving the wall side to the room.
     const lead = side ? -depthSwing : 0

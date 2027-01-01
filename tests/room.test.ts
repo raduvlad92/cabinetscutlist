@@ -3,8 +3,8 @@ import test from 'node:test'
 import { added, chosen, copied, dragged, edited, endWalls, filled, placed, removed, resized, roomToFill, tallest, wallLength } from '../src/app/roomEdit'
 import { contents } from '../src/contents'
 import { examples } from '../src/examples'
-import { type Design, defaultIntent, type Intent } from '../src/model'
-import { needFor, planFor } from '../src/needs'
+import { type Design, defaultIntent, type Intent, stretches } from '../src/model'
+import { needFor, planFor, TALLEST } from '../src/needs'
 import {
   balance,
   bends,
@@ -131,6 +131,26 @@ test('a radiator is left clear by default, or covered with a panel that lifts ou
     clashes(over, over.setting!.met[0].box).map(p => p.id),
     []
   )
+})
+
+test('a window left clear splits the wardrobe: each piece is measured by itself and the bare wall is named', () => {
+  const whole = built(wardrobe([]))
+  assert.deepEqual(stretches(whole), [{ x: 0, width: whole.width }])
+  const split = built(wardrobe([{ kind: 'window', at: 1000, width: 400 }]))
+  const pieces = stretches(split)
+  assert.equal(pieces.length, 2)
+  const bare = Math.round(pieces[1].x - pieces[0].x - pieces[0].width)
+  assert.ok(bare >= 400, 'the window is between them')
+  assert.match(split.setting!.met[0].note, new RegExp('That leaves ' + bare + ' mm of the wall without furniture'))
+})
+
+test('a room higher than a board is long gets a wardrobe that stops short of its ceiling', () => {
+  for (const height of [2550, 3000, 3500]) {
+    const { design } = planFor(clothes, { width: 2400, height, doors: 'hinged', room: { left: true, right: true } })
+    assert.deepEqual(design.issues, [])
+    assert.ok(design.height <= TALLEST && design.height > TALLEST - 100, design.height + ' mm tall')
+    assert.equal(siteOf(design.intent).height, height)
+  }
 })
 
 test('every kind of thing can be added, covered where that is allowed, and planned without a crash', () => {

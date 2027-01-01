@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react'
-import { fmt, type Design } from './model'
+import { fmt, stretches, type Design } from './model'
 import { dot, isoScene, screenX, screenY, shade, type Face, type V } from './iso'
 import { rove, tabStop } from './roving'
 
@@ -148,11 +148,12 @@ export function IsoView({
     if (side) {
       const back = Math.max(...side.shape!.profile.map(([z]) => z))
       const backTop = Math.max(...side.shape!.profile.filter(([z]) => z > back - 1e-6).map(([, y]) => y))
-      dims.push(dimension(project([0, 0, 0]), project([d.width, 0, 0]), fmt(d.width) + ' mm', -24))
+      for (const s of stretches(d)) dims.push(dimension(project([s.x, 0, 0]), project([s.x + s.width, 0, 0]), fmt(s.width) + ' mm', -24))
       dims.push(dimension(project([0, 0, 0]), project([0, d.height, 0]), fmt(d.height) + ' mm', 24))
       dims.push(dimension(project([d.width, 0, back]), project([d.width, backTop, back]), fmt(Math.round(backTop * 10) / 10) + ' mm', -26))
     } else {
-      dims.push(dimension(project([0, d.height, d.depth]), project([d.width, d.height, d.depth]), fmt(d.width) + ' mm', 20))
+      for (const s of stretches(d))
+        dims.push(dimension(project([s.x, d.height, d.depth]), project([s.x + s.width, d.height, d.depth]), fmt(s.width) + ' mm', 20))
     }
     dims.push(dimension(project([d.width, 0, 0]), project([d.width, 0, d.depth]), fmt(d.depth) + ' mm', -22))
   }
