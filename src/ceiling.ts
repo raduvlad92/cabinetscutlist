@@ -1,13 +1,59 @@
 import { round, type Ceiling } from './model'
 
 const rad = (deg: number) => (deg * Math.PI) / 180
+const validAngle = (angle: number) => angle >= 1 && angle <= 75
+/** An angle the geometry can still be worked out at, though the furniture is not built under it. */
+const workable = (angle: number) => angle > 0 && angle < 90
+/** Down to a whole millimetre for the saw, without losing one to rounding in the trigonometry. */
+const whole = (n: number) => Math.floor(n + 1e-6)
 
 export function ceilingValid(c: Ceiling) {
-  return c.slope === 'none' || (c.height > 0 && c.from >= 0 && c.angle >= 1 && c.angle <= 75 && c.gap >= 0)
+  // A slope may rise straight from the floor (no straight wall); a level ceiling needs a height.
+  const high = c.beyond === 'rising' ? c.height >= 0 : c.height > 0
+  return c.slope === 'none' || (high && c.from >= 0 && validAngle(c.angle) && c.gap >= 0)
 }
 
 /** The slope taken on its own, as if it carried on past both ends. */
 const slopeAt = (c: Ceiling, s: number) => c.height + (s - c.from) * Math.tan(rad(c.angle))
+
+/**
+ * How high the wall behind the furniture stands before the slope starts: the straight part, measured from
+ * the floor. Below zero the slope reaches the floor that far in front of the wall line.
+ */
+export const kneeOf = (c: Ceiling) => slopeAt(c, 0)
+
+/**
+ * The same ceiling with a straight wall of `knee` mm below the slope. The angle stays, and a level ceiling
+ * stays at its height: the slope meets it further out or nearer the wall.
+ */
+export function withKnee(c: Ceiling, knee: number): Ceiling {
+  if (c.beyond === 'rising') return { ...c, height: knee, from: 0 }
+  if (!workable(c.angle)) return c
+  // Kept unrounded, so the wall height typed is the one read back.
+  return { ...c, from: Math.max(0, (c.height - knee) / Math.tan(rad(c.angle))) }
+}
+
+/** The same ceiling at another angle: the straight wall keeps its height. */
+export function withAngle(c: Ceiling, angle: number): Ceiling {
+  // While typing, an angle out of range still keeps the wall height; one that cannot slope at all keeps the rest.
+  if (!workable(c.angle) || !workable(angle)) return { ...c, angle }
+  return withKnee({ ...c, angle }, kneeOf(c))
+}
+
+/**
+ * The same level ceiling with the slope meeting it `from` mm out from the wall: the straight wall keeps its
+ * height, so the angle follows, to a tenth of a degree.
+ */
+export function withReach(c: Ceiling, from: number): Ceiling {
+  const knee = kneeOf(c)
+  if (c.beyond !== 'level' || from <= 0 || c.height - knee <= 0) return { ...c, from: Math.max(0, from) }
+  const angle = Math.round(((Math.atan((c.height - knee) / from) * 180) / Math.PI) * 10) / 10
+  return workable(angle) ? withKnee({ ...c, angle }, knee) : { ...c, angle }
+}
+
+/** The same ceiling under a level ceiling of another height: the straight wall and the angle stay. */
+export const withCeilingHeight = (c: Ceiling, height: number): Ceiling =>
+  c.beyond === 'level' && workable(c.angle) ? withKnee({ ...c, height }, kneeOf(c)) : { ...c, height }
 
 /** Ceiling height `s` mm out from the wall behind the furniture. */
 export function ceilingAt(c: Ceiling, s: number) {
@@ -58,6 +104,7 @@ export type Roof = {
  * requested height (or the level ceiling's, if that is lower) until the slope is lower, then its top follows the slope. A
  * level strip of `level` mm stays at the front where fittings need a flat top (sliding tracks); a
  * level strip shorter than 50 mm is not worth a separate panel, so the whole top slopes instead.
+ * With a flat top (`c.top` 'flat') the case stays a plain box and stops under the slope where it is lowest.
  * `depth` is the case body; `wall` is where the ceiling's distances are measured from (behind a back).
  */
 export function roof(c: Ceiling, depth: number, height: number, t: number, level = 0, wall = depth): Roof {
@@ -74,9 +121,15 @@ export function roof(c: Ceiling, depth: number, height: number, t: number, level
     meet: depth,
     sloped: false
   }
-  if (c.slope !== 'back' || !ceilingValid(c) || line(depth) >= height) return flat
+  if (c.slope !== 'back' || !ceilingValid(c)) return flat
+  // A flat top stops below the ceiling where it is lowest, at the wall: the whole case, back and all, fits under it.
+  if (c.top === 'flat') {
+    const front = whole(line(wall))
+    return front >= height ? flat : { ...flat, front, top: () => front, under: () => front - t }
+  }
+  if (line(depth) >= height) return flat
   // A front cut by the ceiling is rounded down to a whole millimetre for the saw.
-  const front = height <= line(Math.min(level, depth)) ? height : Math.floor(line(Math.min(level, depth)))
+  const front = height <= line(Math.min(level, depth)) ? height : whole(line(Math.min(level, depth)))
   let kink = Math.max(0, wall - (c.from + (front + c.gap - c.height) / tan))
   if (kink < 50 && level <= 0) kink = 0
   kink = round(Math.max(kink, level))

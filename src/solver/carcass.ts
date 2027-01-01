@@ -30,8 +30,22 @@ export const jointZ = (from: number, to: number) => {
 function caseLimits(build: Build): number {
   const { input, i, p, lostScope, d, m, t, space, W, H, D, lift, floor, cover, clearW, bodyD, issue, suggest, bound } = build
   bound('width', W, 2 * t + 80, space.width || Infinity, 'Case')
+  const c = i.ceiling
+  const underSlope = c.slope === 'back' && ceilingValid(c)
+  // A flat top that stands at the ceiling's lowest point, at the wall, with the slope rising over the case.
+  const flatTop = underSlope && c.top === 'flat' && H >= Math.floor(ceilingAt(c, 0) - c.gap + 1e-6) && ceilingAt(c, D) > ceilingAt(c, 0) + EPS
   if (cover.sloped && H < lift + 2 * t + 80)
     issue('Case', H, lift + 2 * t + 80, 'The sloped ceiling leaves too little height at the front of the case.', 'height')
+  else if (flatTop && H < lift + 2 * t + 80)
+    issue(
+      'Case',
+      H,
+      lift + 2 * t + 80,
+      'A flat top stays under the ceiling where it meets the wall, ' +
+        fmt(round(ceilingAt(c, 0))) +
+        ' mm up: too low for a case. Let the top follow the slope instead.',
+      'height'
+    )
   else bound('height', H, lift + 2 * t + 80, space.height || Infinity, 'Case')
   if (cover.sloped && cover.under(bodyD) < floor + 40)
     issue(
@@ -57,7 +71,17 @@ function caseLimits(build: Build): number {
         fmt(i.ceiling.gap) +
         ' mm under the ceiling.'
     )
-  else if (i.ceiling.slope === 'back' && ceilingValid(i.ceiling))
+  else if (flatTop)
+    d.notes.push(
+      'Flat top under the sloped ceiling: the case stops at ' +
+        fmt(H) +
+        ' mm, ' +
+        fmt(c.gap) +
+        ' mm under the ceiling at the wall, so nothing is cut at an angle. Its top is an open shelf with ' +
+        fmt(Math.max(0, Math.floor(ceilingAt(c, D) - H))) +
+        ' mm up to the slope at the front.'
+    )
+  else if (underSlope)
     d.notes.push(
       H < i.height
         ? 'The level ceiling limits this case to ' + fmt(H) + ' mm: ' + fmt(i.ceiling.height) + ' mm less the ' + fmt(i.ceiling.gap) + ' mm gap.'

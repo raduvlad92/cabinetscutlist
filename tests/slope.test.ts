@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { addShelf, defaultIntent, defaultProject, frameProject, type Intent } from '../src/model'
 import { ceilingFill, columnOptions, solve } from '../src/solver'
-import { ceilingProfile } from '../src/ceiling'
+import { ceilingAt, ceilingProfile, kneeOf, withAngle, withCeilingHeight, withKnee, withReach } from '../src/ceiling'
 import { readProject } from '../src/project'
 import { CAMERA, dot, isoScene } from '../src/iso'
 
@@ -195,4 +195,62 @@ test('a level ceiling that starts to slope behind the front takes only the back 
   )
   assert.equal(room.text, 'ceiling 45°')
   assert.equal(isoScene(solve(bookcase).requested, { fronts: 'closed' }).room, undefined)
+})
+
+test('a slope measured from the floor up: a straight wall, then the angle, then a flat ceiling', () => {
+  // A 200 mm straight wall, then 45° up to a flat ceiling at 2400 mm: the slope ends 2200 mm out.
+  const attic = withKnee({ ...roof, beyond: 'level', height: 2400, angle: 45 }, 200)
+  assert.ok(Math.abs(attic.from - 2200) < 1e-9)
+  assert.equal(Math.round(kneeOf(attic)), 200)
+  assert.equal(Math.round(ceilingAt(attic, 400)), 600)
+  assert.equal(ceilingAt(attic, 3000), 2400)
+  // A new angle keeps the straight wall; so does a new flat ceiling height.
+  const steeper = withAngle(attic, 60)
+  assert.ok(Math.abs(kneeOf(steeper) - 200) < 1e-9)
+  assert.ok(Math.abs(steeper.from - 2200 / Math.tan(Math.PI / 3)) < 0.001)
+  const taller = withCeilingHeight(attic, 2600)
+  assert.ok(Math.abs(taller.from - 2400) < 1e-9)
+  assert.equal(Math.round(kneeOf(taller)), 200)
+  // Where the slope ends, measured instead of the angle: the angle follows to a tenth of a degree.
+  const measured = withReach(attic, 1100)
+  assert.equal(measured.angle, 63.4)
+  assert.ok(Math.abs(kneeOf(measured) - 200) < 1e-9)
+  // An angle out of range while typing keeps the wall where it was.
+  assert.equal(Math.round(kneeOf(withAngle(withAngle(attic, 80), 30))), 200)
+  // A slope all the way up: the straight wall is the height at the wall, even straight from the floor.
+  const rising = withKnee(roof, 0)
+  assert.deepEqual([rising.height, rising.from], [0, 0])
+  // A case against a 200 mm wall rises with the slope to its front.
+  assert.equal(solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(roof, 200) }).requested.height, Math.floor(200 + 400 * tan40 - 10))
+  // At a steep angle the case under it still gets every millimetre: 200 mm at the wall less the 10 mm gap.
+  assert.equal(solve({ ...bookcase, depth: 400, height: 2000, ceiling: { ...steeper, top: 'flat' } }).requested.height, 190)
+})
+
+test('a flat top stops the case level under the slope, with an open shelf on top', () => {
+  const flat = { ...roof, top: 'flat' as const }
+  const d = solve({ ...bookcase, depth: 400, height: 2000, back: true, ceiling: flat }).requested
+  assert.deepEqual(d.issues, [])
+  // 1000 mm at the wall less the 10 mm gap: a plain box, the back included, with nothing cut at an angle.
+  assert.equal(d.height, 990)
+  assert.equal(part(d, 'F-L').shape, undefined)
+  assert.equal(part(d, 'F-T').label, 'Top')
+  assert.equal(part(d, 'F-K').box.h, 990)
+  assert.ok(!d.parts.some(p => p.cut?.includes('Bevel')))
+  assert.ok(d.notes.some(n => n.startsWith('Flat top under the sloped ceiling: the case stops at 990 mm') && n.includes('open shelf with 345 mm')))
+  assert.equal(ceilingFill({ ...bookcase, depth: 400, ceiling: flat }), 990)
+  // A lower case than that is left as it is; a wall too low for any case says to follow the slope.
+  assert.equal(solve({ ...bookcase, depth: 400, height: 800, ceiling: flat }).requested.height, 800)
+  const low = solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(flat, 100) }).requested
+  assert.match(
+    low.issues[0].reason,
+    /A flat top stays under the ceiling where it meets the wall, 100 mm up: too low for a case\. Let the top follow the slope instead\./
+  )
+  // A shelf above a flat top the ceiling holds down is left out: a taller case would not fit.
+  const held = solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(flat, 700) })
+  assert.match(held.requested.issues[0].reason, /The ceiling keeps the case at 690 mm, which leaves no room for this shelf\./)
+  assert.deepEqual(held.options[0].changes, [{ key: 'Bay 1 shelves left out', from: 'none', to: 'S03', unit: '' }])
+  // A saved file from before the choice existed follows the slope.
+  const saved = JSON.parse(JSON.stringify(defaultProject))
+  saved.intent.ceiling = { slope: 'back', height: 1000, from: 0, angle: 40, gap: 10, beyond: 'rising' }
+  assert.equal(readProject(JSON.stringify(saved)).intent.ceiling.top, undefined)
 })

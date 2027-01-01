@@ -9,8 +9,19 @@ export type Mode = 'manual' | 'target' | 'auto'
  * `from` mm out from the wall behind the furniture, and comes down toward that wall at `angle` degrees.
  * With `beyond` 'level' that point is where the slope starts and the ceiling is level from there into the
  * room; with 'rising' the slope carries on upward. Furniture stays `gap` mm below the ceiling.
+ * People usually measure it from the floor up: the straight wall behind, then the angle (see `kneeOf`).
+ * `top` is what a case does under it: 'slope' (the default) cuts its sides and top to follow the slope;
+ * 'flat' stops it level below the slope, so nothing is cut at an angle and its top is an open shelf.
  */
-export type Ceiling = { slope: 'none' | 'back'; height: number; from: number; angle: number; gap: number; beyond: 'level' | 'rising' }
+export type Ceiling = {
+  slope: 'none' | 'back'
+  height: number
+  from: number
+  angle: number
+  gap: number
+  beyond: 'level' | 'rising'
+  top?: 'slope' | 'flat'
+}
 /**
  * What a case stands on. 'floor': its base panel on the floor. 'plinth': a separate frame of board strips,
  * levelled on the floor with shims before the case goes on, so the case stands level and square whatever the

@@ -99,7 +99,9 @@ const schema = z
           from: metric,
           angle: metric,
           gap: metric,
-          beyond: z.enum(['level', 'rising']).default('rising')
+          beyond: z.enum(['level', 'rising']).default('rising'),
+          // Added within version 2: files saved before it existed follow the slope.
+          top: z.enum(['slope', 'flat']).optional()
         })
         .default(defaultIntent.ceiling),
       // Added within version 2: files saved before the base existed stand on the floor.
