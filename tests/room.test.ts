@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { added, chosen, copied, dragged, edited, endWalls, filled, placed, removed, resized, roomToFill, tallest, wallLength } from '../src/app/roomEdit'
+import { added, chosen, copied, dragged, edited, endWalls, filled, placed, reach, removed, resized, roomToFill, tallest, wallLength } from '../src/app/roomEdit'
 import { contents } from '../src/contents'
 import { examples } from '../src/examples'
 import { type Design, defaultIntent, type Intent, stretches } from '../src/model'
@@ -150,6 +150,8 @@ test('a room higher than a board is long gets a wardrobe that stops short of its
     assert.deepEqual(design.issues, [])
     assert.ok(design.height <= TALLEST && design.height > TALLEST - 100, design.height + ' mm tall')
     assert.equal(siteOf(design.intent).height, height)
+    // The height offered beside the field can be built too.
+    built({ ...design.intent, height: Math.min(reach(design.intent), tallest(design.intent)) })
   }
 })
 

@@ -1,4 +1,4 @@
-import type { Intent, Shelf } from '../model'
+import { type Intent, lift, type Shelf } from '../model'
 import { addThing, defaultSite, isSolid, kindInfo, MIN_CASE, settle, type Site, siteOf, type Space, spaces, type Thing, type ThingKind } from '../room'
 
 /**
@@ -150,6 +150,8 @@ export function roomToFill(i: Intent): Space[] {
   const top = i.form === 'wall' ? Math.max(0, ...i.shelves.map(b => b.y)) : i.height
   return spaces(s, top).filter(space => space.width >= MIN_CASE && space.width <= 6000)
 }
+/** As tall as boards reach: a side is one length of a trimmed sheet, on top of what the case stands on. */
+export const reach = (i: Intent) => Math.floor(i.material.stockLength - 2 * i.material.trim + lift(i))
 /** As tall as the room allows: just under the ceiling, or under a beam the furniture passes below. */
 export function tallest(i: Intent): number {
   const s = siteOf(i)

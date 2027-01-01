@@ -5,7 +5,7 @@ import { fmt, SETBACK, type Base, type Design, type Intent, type Shelf, type Sty
 import { type Site, siteOf, spaces, type Space } from '../../room'
 import { ceilingFill } from '../../solver'
 import { insertShelf, standOn } from '../edit'
-import { fills, filled, resized, roomToFill, spanOf, tallest } from '../roomEdit'
+import { fills, filled, reach, resized, roomToFill, spanOf, tallest } from '../roomEdit'
 import type { Merge } from '../useProject'
 
 export type Change = (patch: Partial<Intent>, merge?: Merge) => void
@@ -119,7 +119,8 @@ export function Pick<T extends string>({
 export function SizeTab({ intent: i, design, change, unit, missing, convert }: TabProps & { convert: (doors: Style) => void }) {
   if (i.form === 'wall') return <BoardSizes {...{ intent: i, design, change, unit, missing, convert }} />
   const s = siteOf(i)
-  const up = i.ceiling.slope === 'back' ? (ceilingFill(i) ?? 0) : tallest(i)
+  const room = i.ceiling.slope === 'back' ? (ceilingFill(i) ?? 0) : tallest(i)
+  const up = Math.min(room, reach(i))
   const closed = s.right && s.left
   const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm) + ' ' + unit
   const base = (kind: Base['kind']) =>
@@ -148,7 +149,7 @@ export function SizeTab({ intent: i, design, change, unit, missing, convert }: T
         {up >= 600 && Math.abs(up - i.height) > 1 && (
           <div className="chips">
             <button type="button" className="chip" onClick={() => change({ height: up })}>
-              <b>Up to the ceiling</b>
+              <b>{up < room ? 'As high as boards reach' : 'Up to the ceiling'}</b>
               <span>{show(up)}</span>
             </button>
           </div>
