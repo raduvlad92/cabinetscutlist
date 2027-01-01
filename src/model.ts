@@ -11,7 +11,8 @@ export type Mode = 'manual' | 'target' | 'auto'
  * room; with 'rising' the slope carries on upward. Furniture stays `gap` mm below the ceiling.
  * People usually measure it from the floor up: the straight wall behind, then the angle (see `kneeOf`).
  * `top` is what a case does under it: 'slope' (the default) cuts its sides and top to follow the slope;
- * 'flat' stops it level below the slope, so nothing is cut at an angle and its top is an open shelf.
+ * 'flat' cuts the front part of the top level, `shelf` mm deep, as an open shelf under the slope. Behind it
+ * the case still follows the slope, so the space is used (see `topShelf`).
  */
 export type Ceiling = {
   slope: 'none' | 'back'
@@ -21,6 +22,7 @@ export type Ceiling = {
   gap: number
   beyond: 'level' | 'rising'
   top?: 'slope' | 'flat'
+  shelf?: number
 }
 /**
  * What a case stands on. 'floor': its base panel on the floor. 'plinth': a separate frame of board strips,

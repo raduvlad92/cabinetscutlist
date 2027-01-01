@@ -15,7 +15,7 @@ import {
   type Shelf,
   type Style
 } from './model'
-import { ceilingAt, ceilingProfile, ceilingValid, kneeOf, withAngle, withCeilingHeight, withKnee, withReach } from './ceiling'
+import { ceilingAt, ceilingProfile, ceilingValid, kneeOf, topShelf, withAngle, withCeilingHeight, withKnee, withReach } from './ceiling'
 import { roomWith } from './app/roomEdit'
 import { siteOf } from './room'
 import { ceilingFill } from './solver'
@@ -611,7 +611,7 @@ function BaseControls({ i, update, unit, missing }: { i: Intent; update: (patch:
 /** What a case does where the slope comes down over it, drawn in section with the wall on the right. */
 const TOPS: { id: 'slope' | 'flat'; label: string; path: string }[] = [
   { id: 'slope', label: 'Follow the slope', path: 'M2 30h36M36 30V14L6 2M12 30V6.5L33 15V30z' },
-  { id: 'flat', label: 'Flat, shelf on top', path: 'M2 30h36M36 30V14L6 2M12 30V15.5h21V30zM15 15.5v-5h3v5M19.5 15.5v-6h2.5v6' }
+  { id: 'flat', label: 'Flat, shelf on top', path: 'M2 30h36M36 30V14L6 2M12 30V14h18.5L33 15V30zM14.5 14V9.5h3V14M19.5 14v-3.5H22V14' }
 ]
 export function CeilingControls({
   i,
@@ -660,8 +660,15 @@ export function CeilingControls({
     put(withKnee({ ...c, beyond, height: room > knee + 1 ? room : Math.round(knee) + 300 }, knee))
   }
   const flatHeight = (height: number) => put(withCeilingHeight(c, height), i.site ? roomWith(i, { height }) : {})
-  // The case choice matters once the slope comes lower than the case.
-  const meets = isCase && ceilingValid(c) && (flat || ceilingAt(c, 0) - c.gap < i.height)
+  // The case choice matters once the slope comes as low as the case.
+  const meets = isCase && ceilingValid(c) && (flat || Math.floor(ceilingAt(c, 0) - c.gap) <= i.height)
+  // Either choice uses the space: a case that stands lower than its top could is brought up to it.
+  const topped = (next: Ceiling) => {
+    const most = Math.min(ceilingFill({ ...i, ceiling: next }) ?? 0, i.space.height || Infinity)
+    const low = next.top === 'flat' ? i.height < ceilingAt(c, 0) - c.gap + 1 : i.height < most
+    put(next, low && most > i.height ? { height: most } : {})
+  }
+  const shelfRoom = Math.floor(ceilingAt(c, depth) - design.height + 1e-6)
   return (
     <section className={'controls-group ceiling-group' + (isCase ? ' case-size' : '')}>
       <div className="section-title">
@@ -714,7 +721,7 @@ export function CeilingControls({
               <p className="pick-label">Top of the case</p>
               <div className="picks ceiling-top" role="group" aria-label="Top of the case">
                 {TOPS.map(o => (
-                  <button type="button" key={o.id} className="pick" aria-pressed={(c.top ?? 'slope') === o.id} onClick={() => put({ ...c, top: o.id })}>
+                  <button type="button" key={o.id} className="pick" aria-pressed={(c.top ?? 'slope') === o.id} onClick={() => topped({ ...c, top: o.id })}>
                     <svg viewBox="0 0 40 32" aria-hidden="true">
                       <path d={o.path} />
                     </svg>
@@ -724,14 +731,29 @@ export function CeilingControls({
               </div>
               <p className="hint">
                 {flat
-                  ? 'The case stops level under the slope: no angled cuts, and its top is an open shelf.'
+                  ? 'The front of the top is cut level as an open shelf. Behind it the case follows the slope, so the space is used.'
                   : 'The sides and top are cut to the slope, so the case fills the space up to it.'}
               </p>
+              {flat && (
+                <>
+                  <NumberField
+                    label="Depth of the shelf on top"
+                    value={c.shelf ?? topShelf(c, depth)}
+                    onChange={shelf => topped({ ...c, shelf })}
+                    unit={unit}
+                    missing={missing}
+                  />
+                  <p className="hint">
+                    {shelfRoom > 0 ? 'It is ' + fmt(design.height) + ' mm up, with ' + fmt(shelfRoom) + ' mm of room above it at the front. ' : ''}
+                    Deeper puts it lower. As deep as the case makes a plain box with no angled cuts.
+                  </p>
+                </>
+              )}
             </>
           )}
           {isCase && fill > 0 && Math.abs(fill - i.height) > 0.5 && (
             <button className="button fill-ceiling" onClick={() => update({ height: fill })}>
-              {flat ? 'As tall as fits under the slope' : fill > i.height ? 'Fill up to the ceiling' : 'Fit under the ceiling'} · {fmt(fill)} mm
+              {fill > i.height ? 'Fill up to the ceiling' : 'Fit under the ceiling'} · {fmt(fill)} mm
             </button>
           )}
         </>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Intent, Project } from '../model'
 import { finite, loadProject, storageKey } from '../project'
+import { follow, settled, type Placed } from './follow'
 
 export type History = { before: Project[]; current: Project; after: Project[] }
 /** How a change joins the undo history: on its own, or merged into the step before it. */
@@ -44,7 +45,10 @@ function touched(a: Project, b: Project): string {
  * undo step. A change that would put a non-finite number into the project is dropped.
  */
 export function useProject() {
-  const [loaded] = useState(loadProject)
+  const [loaded] = useState(() => {
+    const { project, problem } = loadProject()
+    return { project: { ...project, intent: settled(project.intent) }, problem }
+  })
   const [history, setHistory] = useState<History>(() => ({ before: [], current: loaded.project, after: [] }))
   const [saved, setSaved] = useState(!loaded.problem)
   const [problem, setProblem] = useState(loaded.problem ?? '')
@@ -59,12 +63,14 @@ export function useProject() {
   }, [])
 
   const commit = useCallback(
-    (change: (project: Project) => Project, merge: Merge = 'auto') => {
+    (change: (project: Project) => Project, merge: Merge = 'auto', along?: (before: Project, next: Project) => Project) => {
       const h = latest.current
-      const next = change(h.current)
-      if (next === h.current || JSON.stringify(next) === JSON.stringify(h.current) || !finite(next)) return
+      const asked = change(h.current)
+      if (asked === h.current || JSON.stringify(asked) === JSON.stringify(h.current) || !finite(asked)) return
       const now = performance.now()
-      const keys = touched(h.current, next)
+      // What goes along with a change is part of its undo step, but does not tell one field from another.
+      const keys = touched(h.current, asked)
+      const next = along ? along(h.current, asked) : asked
       const typed = now - typing.at < 40
       const join = merge === 'join' || (merge === 'auto' && typed && h.before.length > 0 && keys === last.current.keys && now - last.current.at < TYPING_WINDOW)
       last.current = { keys: typed || merge === 'join' ? keys : '', at: now }
@@ -73,7 +79,20 @@ export function useProject() {
     },
     [write]
   )
-  const update = useCallback((patch: Partial<Intent>, merge?: Merge) => commit(p => ({ ...p, intent: { ...p.intent, ...patch } }), merge), [commit])
+  const placed = useRef<Placed>(undefined)
+  const update = useCallback(
+    (patch: Partial<Intent>, merge?: Merge) =>
+      commit(
+        p => ({ ...p, intent: { ...p.intent, ...patch } }),
+        merge,
+        (before, next) => {
+          const followed = follow(before.intent, next.intent, placed.current)
+          placed.current = followed.placed
+          return { ...next, intent: followed.intent }
+        }
+      ),
+    [commit]
+  )
   const undo = useCallback(() => {
     const h = latest.current
     last.current = { keys: '', at: 0 }

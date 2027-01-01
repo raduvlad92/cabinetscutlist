@@ -80,6 +80,16 @@ export function ceilingProfile(c: Ceiling, reach: number, cap: number): [number,
   const end = Math.max(low[0] + 1, Math.min(reach, c.from + (cap - c.height) / tan))
   return [low, [end, slopeAt(c, end)]]
 }
+/** Room kept above a flat top that would otherwise stand right under a level ceiling, mm. */
+const SHELF_ROOM = 200
+/**
+ * How deep the open shelf on a flat top is, in a case `depth` mm deep: as asked, or deep enough for books and
+ * plants without giving up much of the case. Over nearly the whole depth it is all of it: a plain box.
+ */
+export function topShelf(c: Ceiling, depth: number) {
+  const shelf = Math.max(100, c.shelf ?? Math.min(250, Math.round(depth / 20) * 10))
+  return shelf > depth - 50 ? depth : shelf
+}
 export type Roof = {
   /** Height of the case at its front face. */
   front: number
@@ -104,7 +114,8 @@ export type Roof = {
  * requested height (or the level ceiling's, if that is lower) until the slope is lower, then its top follows the slope. A
  * level strip of `level` mm stays at the front where fittings need a flat top (sliding tracks); a
  * level strip shorter than 50 mm is not worth a separate panel, so the whole top slopes instead.
- * With a flat top (`c.top` 'flat') the case stays a plain box and stops under the slope where it is lowest.
+ * With a flat top (`c.top` 'flat') the level strip is the open shelf on top, `topShelf` mm deep. Over the whole
+ * depth it makes the case a plain box, which stops under the slope where that is lowest.
  * `depth` is the case body; `wall` is where the ceiling's distances are measured from (behind a back).
  */
 export function roof(c: Ceiling, depth: number, height: number, t: number, level = 0, wall = depth): Roof {
@@ -122,14 +133,18 @@ export function roof(c: Ceiling, depth: number, height: number, t: number, level
     sloped: false
   }
   if (c.slope !== 'back' || !ceilingValid(c)) return flat
-  // A flat top stops below the ceiling where it is lowest, at the wall: the whole case, back and all, fits under it.
-  if (c.top === 'flat') {
+  if (line(depth) >= height) return flat
+  const shelf = c.top === 'flat' ? topShelf(c, depth) : 0
+  if (shelf >= depth) {
+    // A plain box stops where the ceiling is lowest, at the wall: the whole case, back and all, fits under it.
     const front = whole(line(wall))
     return front >= height ? flat : { ...flat, front, top: () => front, under: () => front - t }
   }
-  if (line(depth) >= height) return flat
+  level = Math.max(level, shelf)
+  // Under a level ceiling the flat top goes lower still, or nothing would stand on it.
+  const most = Math.min(line(Math.min(level, depth)), shelf && c.beyond === 'level' && c.from > 0 && c.from < wall ? c.height - c.gap - SHELF_ROOM : Infinity)
   // A front cut by the ceiling is rounded down to a whole millimetre for the saw.
-  const front = height <= line(Math.min(level, depth)) ? height : whole(line(Math.min(level, depth)))
+  const front = height <= most ? height : whole(most)
   let kink = Math.max(0, wall - (c.from + (front + c.gap - c.height) / tan))
   if (kink < 50 && level <= 0) kink = 0
   kink = round(Math.max(kink, level))

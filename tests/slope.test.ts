@@ -5,6 +5,8 @@ import { ceilingFill, columnOptions, solve } from '../src/solver'
 import { ceilingAt, ceilingProfile, kneeOf, withAngle, withCeilingHeight, withKnee, withReach } from '../src/ceiling'
 import { readProject } from '../src/project'
 import { CAMERA, dot, isoScene } from '../src/iso'
+import { examples } from '../src/examples'
+import { follow, settled, type Placed } from '../src/app/follow'
 
 const bookcase = frameProject(addShelf(addShelf(defaultIntent)), 'none', false)
 const roof: Intent['ceiling'] = { slope: 'back', height: 1000, from: 0, angle: 40, gap: 10, beyond: 'rising' }
@@ -222,29 +224,58 @@ test('a slope measured from the floor up: a straight wall, then the angle, then 
   assert.deepEqual([rising.height, rising.from], [0, 0])
   // A case against a 200 mm wall rises with the slope to its front.
   assert.equal(solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(roof, 200) }).requested.height, Math.floor(200 + 400 * tan40 - 10))
-  // At a steep angle the case under it still gets every millimetre: 200 mm at the wall less the 10 mm gap.
-  assert.equal(solve({ ...bookcase, depth: 400, height: 2000, ceiling: { ...steeper, top: 'flat' } }).requested.height, 190)
+  // At a steep angle a plain box under it still gets every millimetre: 200 mm at the wall less the 10 mm gap.
+  assert.equal(solve({ ...bookcase, depth: 400, height: 2000, ceiling: { ...steeper, top: 'flat', shelf: 400 } }).requested.height, 190)
 })
 
-test('a flat top stops the case level under the slope, with an open shelf on top', () => {
-  const flat = { ...roof, top: 'flat' as const }
+test('a flat top is an open shelf at the front, and behind it the case still fills the space under the slope', () => {
+  // A 200 mm straight wall at 45°, 600 mm deep: the ceiling is 800 mm up at the front.
+  const attic = { ...withKnee({ ...roof, angle: 45 }, 200), top: 'flat' as const }
+  const case600 = { ...bookcase, width: 2000, depth: 600, height: 2000, back: true, shelves: [] }
+  const d = solve({ ...case600, ceiling: attic }).requested
+  assert.deepEqual(d.issues, [])
+  // The front 250 mm is level, 10 mm under the slope where it meets it, far above the 190 mm the wall leaves.
+  assert.equal(d.height, 540)
+  assert.deepEqual([part(d, 'F-T').label, part(d, 'F-TS').label], ['Level top', 'Sloped top'])
+  assert.equal(part(d, 'F-T').box.d, 250)
+  assert.deepEqual(part(d, 'F-L').shape!.profile, [
+    [0, 0],
+    [594, 0],
+    [594, 196],
+    [250, 540],
+    [0, 540]
+  ])
+  assert.equal(part(d, 'F-K').box.h, 190)
+  assert.ok(d.notes.some(n => n.includes('The level part is an open shelf with 260 mm up to the ceiling at the front.')))
+  assert.equal(ceilingFill({ ...case600, ceiling: attic }), 540)
+  // Another depth for the shelf puts it higher or lower; a lower case has a deeper one.
+  assert.equal(solve({ ...case600, ceiling: { ...attic, shelf: 150 } }).requested.height, 640)
+  assert.equal(solve({ ...case600, ceiling: { ...attic, shelf: 400 } }).requested.height, 390)
+  assert.equal(part(solve({ ...case600, height: 450, ceiling: attic }).requested, 'F-T').box.d, 340)
+  // Sliding doors keep their track under the same level top.
+  const slide = solve({ ...case600, doors: 'sliding', ceiling: attic }).requested
+  assert.deepEqual(slide.issues, [])
+  assert.equal(part(slide, 'F-T').box.d, 250)
+  // Where the ceiling is level over the front, the shelf still gets room to put something on it.
+  const level = { ...withKnee({ ...attic, beyond: 'level', height: 2400 }, 2000) }
+  assert.equal(solve({ ...case600, height: 2400, ceiling: level }).requested.height, 2190)
+})
+
+test('a shelf on top as deep as the case makes a plain box under the slope', () => {
+  const flat = { ...roof, top: 'flat' as const, shelf: 400 }
   const d = solve({ ...bookcase, depth: 400, height: 2000, back: true, ceiling: flat }).requested
   assert.deepEqual(d.issues, [])
-  // 1000 mm at the wall less the 10 mm gap: a plain box, the back included, with nothing cut at an angle.
+  // 1000 mm at the wall less the 10 mm gap: the back included, with nothing cut at an angle.
   assert.equal(d.height, 990)
   assert.equal(part(d, 'F-L').shape, undefined)
   assert.equal(part(d, 'F-T').label, 'Top')
   assert.equal(part(d, 'F-K').box.h, 990)
   assert.ok(!d.parts.some(p => p.cut?.includes('Bevel')))
   assert.ok(d.notes.some(n => n.startsWith('Flat top under the sloped ceiling: the case stops at 990 mm') && n.includes('open shelf with 345 mm')))
-  assert.equal(ceilingFill({ ...bookcase, depth: 400, ceiling: flat }), 990)
   // A lower case than that is left as it is; a wall too low for any case says to follow the slope.
   assert.equal(solve({ ...bookcase, depth: 400, height: 800, ceiling: flat }).requested.height, 800)
   const low = solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(flat, 100) }).requested
-  assert.match(
-    low.issues[0].reason,
-    /A flat top stays under the ceiling where it meets the wall, 100 mm up: too low for a case\. Let the top follow the slope instead\./
-  )
+  assert.match(low.issues[0].reason, /meets the wall, 100 mm up: too low for a case\. Make the shelf on top less deep, or let the top follow the slope\./)
   // A shelf above a flat top the ceiling holds down is left out: a taller case would not fit.
   const held = solve({ ...bookcase, depth: 400, height: 2000, ceiling: withKnee(flat, 700) })
   assert.match(held.requested.issues[0].reason, /The ceiling keeps the case at 690 mm, which leaves no room for this shelf\./)
@@ -253,4 +284,79 @@ test('a flat top stops the case level under the slope, with an open shelf on top
   const saved = JSON.parse(JSON.stringify(defaultProject))
   saved.intent.ceiling = { slope: 'back', height: 1000, from: 0, angle: 40, gap: 10, beyond: 'rising' }
   assert.equal(readProject(JSON.stringify(saved)).intent.ceiling.top, undefined)
+  saved.intent.ceiling = { ...saved.intent.ceiling, top: 'flat', shelf: 300 }
+  assert.equal(readProject(JSON.stringify(saved)).intent.ceiling.shelf, 300)
+})
+
+/** Changes made one after another in the editor, as it applies them. */
+function editor(start: Intent) {
+  let intent = start
+  let placed: Placed | undefined
+  return {
+    change(patch: Partial<Intent>) {
+      const next = follow(intent, { ...intent, ...patch }, placed)
+      intent = next.intent
+      placed = next.placed
+      return intent
+    },
+    /** Top faces of the shelves in the first bay, once everything is inside the case. */
+    shelves() {
+      const d = solve(intent).requested
+      assert.deepEqual(d.issues, [])
+      const shelves = d.parts.filter(p => p.role === 'Shelf' && p.bay === 0)
+      for (const s of shelves) assert.ok(s.box.y + s.box.h < d.height - 18 && s.box.d >= 100, 'inside the case')
+      return shelves.map(s => s.box.y + s.box.h)
+    }
+  }
+}
+const loft = examples.find(e => e.id === 'loft')!.project.intent
+
+test('under a lower slope the attic example goes on filling the space, with its shelves inside', () => {
+  const e = editor(loft)
+  const before = e.shelves()
+  e.change({ width: 2000 })
+  // It filled the space 400 mm deep, so it fills it 600 mm deep.
+  assert.equal(e.change({ depth: 600 }).height, 1590)
+  // Typed a figure at a time: what is there on the way leaves no trace.
+  for (const wall of [2, 20, 200]) e.change({ ceiling: withKnee(loft.ceiling, wall) })
+  assert.equal(solve(e.change({})).requested.height, 790)
+  assert.equal(e.shelves().length, 2)
+  const sloped = e.change({}).ceiling
+  assert.equal(e.change({ ceiling: { ...sloped, top: 'flat' } }).height, 540)
+  assert.equal(e.shelves().length, 1)
+  assert.equal(e.change({ ceiling: sloped }).height, 790)
+  assert.equal(e.shelves().length, 2)
+  // Back under the first ceiling the shelves are where they were put.
+  assert.equal(e.change({ ceiling: loft.ceiling }).height, 1590)
+  assert.deepEqual(e.shelves(), before)
+})
+
+test('shelves follow a case made lower, and stay where a person puts them', () => {
+  const e = editor(examples.find(x => x.id === 'bookcase')!.project.intent)
+  const before = e.shelves()
+  e.change({ height: 900 })
+  assert.equal(e.shelves().length, 2)
+  e.change({ height: 1800 })
+  assert.deepEqual(e.shelves(), before)
+  // One that still fits is left alone.
+  e.change({ height: 1700 })
+  assert.deepEqual(e.shelves(), before)
+  // Put outside the case by hand it is reported, not moved.
+  const shelves = e.change({}).shelves.map((s, n) => (n ? s : { ...s, y: 1900 }))
+  assert.deepEqual(e.change({ shelves }).shelves, shelves)
+  // A locked shelf count is not changed, and a case that did not fill the space is not made taller.
+  const locked = editor({ ...loft, locks: ['levels'] })
+  assert.equal(locked.change({ ceiling: withKnee(loft.ceiling, 200) }).shelves, loft.shelves)
+  assert.equal(editor({ ...loft, height: 900 }).change({ depth: 600 }).height, 900)
+})
+
+test('a project saved with a flat top at the height of the wall opens with the space filled', () => {
+  const saved = { ...loft, width: 2000, depth: 600, ceiling: { ...withKnee(loft.ceiling, 200), top: 'flat' as const } }
+  for (const height of [1390, 190]) {
+    const d = solve(settled({ ...saved, height })).requested
+    assert.deepEqual(d.issues, [])
+    assert.equal(d.height, 540)
+    assert.equal(d.parts.filter(p => p.role === 'Shelf' && p.bay === 0).length, 1)
+  }
+  assert.equal(settled(loft), loft)
 })
