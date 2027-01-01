@@ -11,6 +11,8 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
   const { i, p, d, r, t, H, D, lift, floor: base, cover, clearTop, clearH, bodyD, slideSetback } = build
   const { issue, suggest, add, hw, many, up } = build
   const sloped = cover.sloped
+  // A level or flat-topped case the ceiling keeps lower than asked: making it taller cannot make room.
+  const capped = !sloped && H < i.height - EPS
   const hinge = p.hinge
   const usual = i.inside === 'wardrobe' ? usualMix(d.bays.map(b => ({ width: b.width, depth: bodyD }))) : []
   for (const bay of d.bays) {
@@ -130,11 +132,15 @@ export function bayShelves(build: Build, { bays, frontBays, railTop }: Frame): v
           id,
           s.y,
           fmt(floor + shelfT) + '–' + fmt(clearTop),
-          sloped && s.y > clearTop ? 'The sloped top leaves no room for this shelf.' : 'Shelf elevation intersects an adjacent part.',
+          sloped && s.y > clearTop
+            ? 'The sloped top leaves no room for this shelf.'
+            : capped && s.y > clearTop
+              ? 'The ceiling keeps the case at ' + fmt(H) + ' mm, which leaves no room for this shelf.'
+              : 'Shelf elevation intersects an adjacent part.',
           'height'
         )
-        if (s.y > clearTop && !sloped) suggest({ height: up(s.y + t) }, 'height')
-        if (s.y > clearTop && sloped && mode === 'manual' && !inside)
+        if (s.y > clearTop && !sloped && !capped) suggest({ height: up(s.y + t) }, 'height')
+        if (s.y > clearTop && (sloped || capped) && mode === 'manual' && !inside)
           suggest({ bayRules: { ...i.bayRules, [n]: { ...config, omit: [...(config.omit ?? []), s.id] } } }, 'levels')
       }
       if (a <= 0 || depth < 55) {

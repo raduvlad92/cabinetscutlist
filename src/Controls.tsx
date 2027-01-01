@@ -15,7 +15,9 @@ import {
   type Shelf,
   type Style
 } from './model'
-import { ceilingAt, ceilingProfile, ceilingValid } from './ceiling'
+import { ceilingAt, ceilingProfile, ceilingValid, kneeOf, withAngle, withCeilingHeight, withKnee, withReach } from './ceiling'
+import { roomWith } from './app/roomEdit'
+import { siteOf } from './room'
 import { ceilingFill } from './solver'
 import { spaceEvenly, standOn } from './app/edit'
 import { markTyping } from './app/useProject'
@@ -606,6 +608,11 @@ function BaseControls({ i, update, unit, missing }: { i: Intent; update: (patch:
  * a level ceiling that starts to slope a set distance from the wall, or a slope rising from a low wall.
  * Cases are cut to fit under it; wall boards stay below it.
  */
+/** What a case does where the slope comes down over it, drawn in section with the wall on the right. */
+const TOPS: { id: 'slope' | 'flat'; label: string; path: string }[] = [
+  { id: 'slope', label: 'Follow the slope', path: 'M2 30h36M36 30V14L6 2M12 30V6.5L33 15V30z' },
+  { id: 'flat', label: 'Flat, shelf on top', path: 'M2 30h36M36 30V14L6 2M12 30V15.5h21V30zM15 15.5v-5h3v5M19.5 15.5v-6h2.5v6' }
+]
 export function CeilingControls({
   i,
   update,
@@ -620,113 +627,111 @@ export function CeilingControls({
   design: Design
 }) {
   const c = i.ceiling
-  const set = (patch: Partial<Ceiling>) => update({ ceiling: { ...c, ...patch } })
+  const put = (ceiling: Ceiling, also: Partial<Intent> = {}) => update({ ceiling, ...also })
   const on = c.slope === 'back'
+  const level = c.beyond === 'level'
+  const flat = c.top === 'flat'
   const isCase = i.form === 'case'
   const depth = isCase ? i.depth : Math.max(0, ...i.shelves.map(s => s.depth))
   const top = isCase ? i.height : Math.max(0, ...i.shelves.map(s => s.y))
-  const tan = Math.tan((c.angle * Math.PI) / 180)
-  const knee = c.height - c.from * tan
-  const atWall = Math.round(ceilingAt(c, 0)),
-    atFront = Math.round(ceilingAt(c, depth))
+  const knee = kneeOf(c)
+  const atFront = Math.round(ceilingAt(c, depth))
   const fill = Math.min(ceilingFill(i) ?? 0, i.space.height || Infinity)
+  const room = siteOf(i).height
   // Never set up: the stock values, or the ones a project saved before the level ceiling existed carries.
   const stock = defaultIntent.ceiling
   const untouched =
     c.gap === 10 &&
     ((c.height === stock.height && c.from === stock.from && c.angle === stock.angle && c.beyond === stock.beyond) ||
       (c.height === 1200 && c.from === 0 && c.angle === 35 && c.beyond !== 'level'))
-  // The first time, start from a slope that takes the upper back corner off what is drawn.
-  const toggle = () =>
-    set(
-      on
-        ? { slope: 'none' }
-        : untouched
-          ? {
-              slope: 'back',
-              beyond: 'level',
-              angle: 45,
-              gap: 10,
-              height: isCase ? i.height + 10 : top + 300,
-              from: isCase ? Math.max(50, Math.round(i.depth / 2)) : 150
-            }
-          : { slope: 'back' }
-    )
-  // Changing the room shape keeps the same slope line where it can.
+  // The first time, a 45° slope that takes the upper back corner off what is drawn, under the room's flat ceiling.
+  const toggle = () => {
+    if (on) return put({ ...c, slope: 'none' })
+    if (!untouched) return put({ ...c, slope: 'back' })
+    const out = isCase ? Math.max(50, Math.round(i.depth / 2)) : 150
+    const edge = isCase ? i.height + 10 : top + 300
+    const height = i.site ? Math.max(i.site.height, edge) : edge
+    put(withKnee({ ...c, slope: 'back', beyond: 'level', angle: 45, gap: 10, height, from: 0 }, edge - out))
+  }
+  // What is above the slope changes; the straight wall and the angle stay.
   const shape = (beyond: Ceiling['beyond']) => {
     if (beyond === c.beyond) return
-    if (beyond === 'rising') set({ beyond, from: 0, height: knee > 0 ? Math.round(knee) : 1000 })
-    else if (tan > 0 && Number.isFinite(tan)) {
-      const height = Math.max(Math.round(knee) + 1, isCase ? i.height + c.gap : top + 300)
-      set({ beyond, height, from: Math.max(0, Math.round((height - knee) / tan)) })
-    }
+    if (beyond === 'rising') return put({ ...c, beyond, from: 0, height: Math.max(0, round(knee)) })
+    put(withKnee({ ...c, beyond, height: room > knee + 1 ? room : Math.round(knee) + 300 }, knee))
   }
+  const flatHeight = (height: number) => put(withCeilingHeight(c, height), i.site ? roomWith(i, { height }) : {})
+  // The case choice matters once the slope comes lower than the case.
+  const meets = isCase && ceilingValid(c) && (flat || ceilingAt(c, 0) - c.gap < i.height)
   return (
     <section className={'controls-group ceiling-group' + (isCase ? ' case-size' : '')}>
       <div className="section-title">
         <h3>Sloped ceiling</h3>
       </div>
-      <Toggle label="Ceiling slopes down to the wall" checked={on} onChange={toggle} detail={on ? 'Furniture is cut to fit under it' : 'Flat ceiling'} />
+      <Toggle label="Ceiling slopes down to the wall" checked={on} onChange={toggle} detail={on ? 'Furniture fits under it' : 'Flat ceiling'} />
       {on && (
         <>
-          <div className="segmented ceiling-shape" role="group" aria-label="Ceiling shape">
-            <button aria-pressed={c.beyond === 'level'} onClick={() => shape('level')}>
-              Level, then slope
+          {ceilingValid(c) && <CeilingDiagram c={c} design={design} depth={depth} top={top} />}
+          <p className="hint">Measure from the floor up: how high the wall behind goes straight up, then the angle of the slope.</p>
+          <FieldGrid>
+            <NumberField label="Straight wall" value={Math.round(knee * 10) / 10} onChange={v => put(withKnee(c, v))} unit={unit} missing={missing} />
+            <NumberField label="Slope angle" value={c.angle} onChange={angle => put(withAngle(c, angle))} unit="°" missing={missing} />
+          </FieldGrid>
+          {(c.angle < 1 || c.angle > 75) && <small className="field-error">Use a slope between 1° and 75°.</small>}
+          <div className="segmented ceiling-shape" role="group" aria-label="Above the slope">
+            <button aria-pressed={level} onClick={() => shape('level')}>
+              Then a flat ceiling
             </button>
-            <button aria-pressed={c.beyond === 'rising'} onClick={() => shape('rising')}>
-              Slope from the wall
+            <button aria-pressed={!level} onClick={() => shape('rising')}>
+              Slope all the way up
             </button>
           </div>
-          {ceilingValid(c) && <CeilingDiagram c={c} design={design} depth={depth} top={top} />}
-          {c.beyond === 'level' ? (
+          {level && (
             <>
               <FieldGrid>
-                <NumberField label="Ceiling height" value={c.height} onChange={height => set({ height })} unit={unit} missing={missing} />
-                <NumberField label="Slope starts" value={c.from} onChange={from => set({ from })} unit={unit} missing={missing} />
+                <NumberField label="Flat ceiling height" value={c.height} onChange={flatHeight} unit={unit} missing={missing} />
+                <NumberField label="Slope ends" value={Math.round(c.from)} onChange={from => put(withReach(c, from))} unit={unit} missing={missing} />
               </FieldGrid>
-              <p className="hint">The ceiling is level at this height. This far out from the wall behind, it starts to slope down to that wall.</p>
-              <FieldGrid>
-                <NumberField label="Slope angle" value={c.angle} onChange={angle => set({ angle })} unit="°" missing={missing} />
-                <NumberField label="Gap under ceiling" value={c.gap} onChange={gap => set({ gap })} unit={unit} missing={missing} />
-              </FieldGrid>
-            </>
-          ) : (
-            <>
-              <FieldGrid>
-                <NumberField
-                  label="Wall height"
-                  value={c.from ? Math.round(knee) : c.height}
-                  onChange={height => set({ height, from: 0 })}
-                  unit={unit}
-                  missing={missing}
-                />
-                <NumberField label="Slope angle" value={c.angle} onChange={angle => set({ angle })} unit="°" missing={missing} />
-              </FieldGrid>
-              <p className="hint">The wall behind stands this high. From its top the ceiling rises into the room at this angle.</p>
-              <NumberField label="Gap under ceiling" value={c.gap} onChange={gap => set({ gap })} unit={unit} missing={missing} />
+              <p className="hint">
+                Slope ends: how far out from the wall the ceiling turns flat. If that is easier to measure than the angle, type it here and the angle follows.
+              </p>
+              {knee >= c.height - 0.5 && <small className="field-error">The straight wall goes up to the flat ceiling, so there is no slope.</small>}
             </>
           )}
-          {(c.angle < 1 || c.angle > 75) && <small className="field-error">Use a slope between 1° and 75°.</small>}
+          <NumberField label="Gap under ceiling" value={c.gap} onChange={gap => put({ ...c, gap })} unit={unit} missing={missing} />
           <p className="ceiling-readout">
-            {c.beyond === 'level' ? (
-              knee >= 0 ? (
-                <span>
-                  Meets the wall at <b>{fmt(atWall)} mm</b>
-                </span>
-              ) : (
-                <span>
-                  Reaches the floor <b>{fmt(Math.round(c.from - c.height / tan))} mm</b> from the wall
-                </span>
-              )
+            {knee < 0 ? (
+              <span>
+                Reaches the floor <b>{fmt(Math.round(-knee / Math.tan((c.angle * Math.PI) / 180)))} mm</b> out from the wall
+              </span>
             ) : (
               <span>
-                {fmt(depth)} mm out from the wall <b>{fmt(atFront)} mm</b>
+                {fmt(depth)} mm out from the wall, the ceiling is <b>{fmt(atFront)} mm</b> high
               </span>
             )}
           </p>
+          {meets && (
+            <>
+              <p className="pick-label">Top of the case</p>
+              <div className="picks ceiling-top" role="group" aria-label="Top of the case">
+                {TOPS.map(o => (
+                  <button type="button" key={o.id} className="pick" aria-pressed={(c.top ?? 'slope') === o.id} onClick={() => put({ ...c, top: o.id })}>
+                    <svg viewBox="0 0 40 32" aria-hidden="true">
+                      <path d={o.path} />
+                    </svg>
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <p className="hint">
+                {flat
+                  ? 'The case stops level under the slope: no angled cuts, and its top is an open shelf.'
+                  : 'The sides and top are cut to the slope, so the case fills the space up to it.'}
+              </p>
+            </>
+          )}
           {isCase && fill > 0 && Math.abs(fill - i.height) > 0.5 && (
             <button className="button fill-ceiling" onClick={() => update({ height: fill })}>
-              {fill > i.height ? 'Fill up to the ceiling' : 'Fit under the ceiling'} · {fmt(fill)} mm
+              {flat ? 'As tall as fits under the slope' : fill > i.height ? 'Fill up to the ceiling' : 'Fit under the ceiling'} · {fmt(fill)} mm
             </button>
           )}
         </>
@@ -741,7 +746,8 @@ function CeilingDiagram({ c, design, depth, top }: { c: Ceiling; design: Design;
     floorY = H - 18
   const level = c.beyond === 'level'
   const span = Math.max(200, depth * 1.45, level ? Math.min(c.from * 1.3, depth * 4) : 0)
-  const profile = ceilingProfile(c, span, Math.max(top * 1.5, 300))
+  // The slope is drawn well past the wall's top, whatever the furniture's height.
+  const profile = ceilingProfile(c, span, Math.max(top * 1.5, kneeOf(c) + 300, 300))
   const high = Math.max(top, ...profile.map(p => p[1]), 1) * 1.08
   const k = Math.min((W - 98) / span, (floorY - 24) / high)
   // Centred, with room for the height on the left and the wall's labels on the right.
@@ -786,7 +792,7 @@ function CeilingDiagram({ c, design, depth, top }: { c: Ceiling; design: Design;
       className="ceiling-diagram"
       viewBox={'0 0 ' + W + ' ' + H}
       role="img"
-      aria-label={level ? 'Section: level ceiling, then a slope down to the wall' : 'Section: slope rising from the wall'}
+      aria-label={level ? 'Section: straight wall, the slope, then a flat ceiling' : 'Section: straight wall, then the slope all the way up'}
     >
       <polygon className="room" points={pts(room)} />
       {pieces.map((piece, n) => (
@@ -836,16 +842,17 @@ function CeilingDiagram({ c, design, depth, top }: { c: Ceiling; design: Design;
             {fmt(c.height)}
           </text>
           <text x={(px + wallX) / 2} y={py - 13} textAnchor="middle">
-            {fmt(c.from)}
+            {fmt(Math.round(c.from))}
           </text>
         </>
       )}
-      {!bend && onWall && (
+      {onWall && (
         <>
-          <path className="measure" d={'M' + (wallX + 10) + ',' + py + ' V' + floorY} />
-          <text x={wallX + 14} y={(py + floorY) / 2 + 3} textAnchor="start">
+          <path className="measure" d={'M' + (wallX + 10) + ',' + sy(profile[0][1]) + ' V' + floorY} />
+          <text x={wallX + 14} y={(sy(profile[0][1]) + floorY) / 2 + 3} textAnchor="start">
             {fmt(Math.round(profile[0][1]))}
           </text>
+          <circle cx={wallX} cy={sy(profile[0][1])} r="2.6" />
         </>
       )}
       <circle cx={px} cy={py} r="2.6" />

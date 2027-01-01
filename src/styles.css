@@ -316,6 +316,8 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .ceiling-readout {display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--sub);margin-top:8px}
 .ceiling-readout b {color:var(--ink);font-weight:600}
 .fill-ceiling {margin-top:9px;width:100%}
+.ceiling-group .pick-label {margin:14px 0 6px;font-size:13px;font-weight:500;color:var(--ink)}
+.ceiling-group .picks {grid-template-columns:1fr 1fr;margin-bottom:0}
 
 /* The stage: one green tile holding the view switch, the drawing and what is selected */
 .stage-panel {background:var(--mat);border-color:var(--mat);color:#fff;overflow:hidden;scroll-margin-top:66px}

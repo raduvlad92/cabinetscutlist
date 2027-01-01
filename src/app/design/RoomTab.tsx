@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, ChevronDown, Copy, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { KindIcon } from '../../art/kinds'
+import { withCeilingHeight } from '../../ceiling'
 import { CeilingControls } from '../../Controls'
 import { FieldGrid, NumberField, Toggle } from '../../fields'
 import { fmt, type Met } from '../../model'
@@ -60,7 +61,7 @@ export function RoomTab({ intent: i, design, change, unit, missing, thing, pick 
             onChange={height =>
               change(
                 i.ceiling.slope === 'back' && i.ceiling.beyond === 'level'
-                  ? { ...roomWith(i, { height }), ceiling: { ...i.ceiling, height } }
+                  ? { ...roomWith(i, { height }), ceiling: withCeilingHeight(i.ceiling, height) }
                   : roomWith(i, { height })
               )
             }

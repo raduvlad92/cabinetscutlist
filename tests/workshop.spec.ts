@@ -278,20 +278,22 @@ test('wide cases offer columns and a sloped ceiling cuts the case to fit under i
   await controls(page)
     .getByRole('checkbox', { name: /Ceiling slopes down to the wall/ })
     .check({ force: true })
-  // Switched on, the slope starts from a level ceiling and takes the back corner off the case as it stands.
-  await expect(controls(page).getByRole('img', { name: /level ceiling, then a slope/ })).toBeVisible()
-  await expect(controls(page).getByLabel('Ceiling height', { exact: true })).toHaveValue('1010')
-  await expect(controls(page).getByLabel('Slope starts', { exact: true })).toHaveValue('200')
-  await expect(controls(page).getByText('Meets the wall at')).toContainText('810 mm')
+  // Switched on, the slope comes down from a flat ceiling and takes the back corner off the case as it stands.
+  // It reads from the floor up: the straight wall behind, the angle, then the flat ceiling.
+  await expect(controls(page).getByRole('img', { name: /straight wall, the slope, then a flat ceiling/ })).toBeVisible()
+  await expect(controls(page).getByLabel('Straight wall', { exact: true })).toHaveValue('810')
+  await expect(controls(page).getByLabel('Slope angle', { exact: true })).toHaveValue('45')
+  await expect(controls(page).getByLabel('Flat ceiling height', { exact: true })).toHaveValue('1010')
+  await expect(controls(page).getByLabel('Slope ends', { exact: true })).toHaveValue('200')
   await expect(main(page).getByText(/the case is 1000 mm tall at the front and 800 mm at the back\. The top stays level for 200 mm/)).toBeVisible()
   await expect(workshop(page).getByText('Level top', { exact: true })).toBeVisible()
   await expect(drawing(page).getByText('ceiling 45°', { exact: true })).toBeVisible()
   // Width and the height at the back, both 800 mm.
   await expect(drawing(page).getByText('800 mm', { exact: true })).toHaveCount(2)
   // A slope rising from a low wall instead: the case front is as tall as the slope allows.
-  await action(page, 'Slope from the wall')
-  await expect(controls(page).getByLabel('Wall height', { exact: true })).toHaveValue('810')
-  await controls(page).getByLabel('Wall height', { exact: true }).fill('1000')
+  await action(page, 'Slope all the way up')
+  await expect(controls(page).getByLabel('Straight wall', { exact: true })).toHaveValue('810')
+  await controls(page).getByLabel('Straight wall', { exact: true }).fill('1000')
   await controls(page).getByLabel('Slope angle', { exact: true }).fill('40')
   await expect(controls(page).getByText('400 mm out from the wall')).toContainText('1336 mm')
   await controls(page)
@@ -305,6 +307,11 @@ test('wide cases offer columns and a sloped ceiling cuts the case to fit under i
   await expect(workshop(page).getByText('Sloped top', { exact: true })).toBeVisible()
   const cuts = await readDownload(page, () => action(page, 'Download cut CSV'))
   expect(cuts).toContain('Bevel both ends 40°')
+  // Or the case stops level under the slope, and its top is an open shelf: nothing is cut at an angle.
+  if (isMobile) await action(page, 'Edit size')
+  await action(page, 'Flat, shelf on top')
+  await expect(main(page).getByText(/Flat top under the sloped ceiling: the case stops at 990 mm/)).toBeVisible()
+  expect(await readDownload(page, () => action(page, 'Download cut CSV'))).not.toContain('Bevel')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(errors).toEqual([])
 })
