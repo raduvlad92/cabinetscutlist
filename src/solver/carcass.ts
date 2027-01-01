@@ -32,8 +32,8 @@ function caseLimits(build: Build): number {
   bound('width', W, 2 * t + 80, space.width || Infinity, 'Case')
   const c = i.ceiling
   const underSlope = c.slope === 'back' && ceilingValid(c)
-  // A flat top that stands at the ceiling's lowest point, at the wall, with the slope rising over the case.
-  const flatTop = underSlope && c.top === 'flat' && H >= Math.floor(ceilingAt(c, 0) - c.gap + 1e-6) && ceilingAt(c, D) > ceilingAt(c, 0) + EPS
+  // A plain box that stands at the ceiling's lowest point, at the wall, with the slope rising over the case.
+  const flatTop = underSlope && !cover.sloped && c.top === 'flat' && H >= Math.floor(ceilingAt(c, 0) - c.gap + 1e-6) && ceilingAt(c, D) > ceilingAt(c, 0) + EPS
   if (cover.sloped && H < lift + 2 * t + 80)
     issue('Case', H, lift + 2 * t + 80, 'The sloped ceiling leaves too little height at the front of the case.', 'height')
   else if (flatTop && H < lift + 2 * t + 80)
@@ -43,7 +43,7 @@ function caseLimits(build: Build): number {
       lift + 2 * t + 80,
       'A flat top stays under the ceiling where it meets the wall, ' +
         fmt(round(ceilingAt(c, 0))) +
-        ' mm up: too low for a case. Let the top follow the slope instead.',
+        ' mm up: too low for a case. Make the shelf on top less deep, or let the top follow the slope.',
       'height'
     )
   else bound('height', H, lift + 2 * t + 80, space.height || Infinity, 'Case')
@@ -69,7 +69,10 @@ function caseLimits(build: Build): number {
         fmt(i.ceiling.angle) +
         '° slope ' +
         fmt(i.ceiling.gap) +
-        ' mm under the ceiling.'
+        ' mm under the ceiling.' +
+        (c.top === 'flat' && cover.kink > 0
+          ? ' The level part is an open shelf with ' + fmt(Math.max(0, Math.floor(ceilingAt(c, D) - H + EPS))) + ' mm up to the ceiling at the front.'
+          : '')
     )
   else if (flatTop)
     d.notes.push(
@@ -78,7 +81,7 @@ function caseLimits(build: Build): number {
         ' mm, ' +
         fmt(c.gap) +
         ' mm under the ceiling at the wall, so nothing is cut at an angle. Its top is an open shelf with ' +
-        fmt(Math.max(0, Math.floor(ceilingAt(c, D) - H))) +
+        fmt(Math.max(0, Math.floor(ceilingAt(c, D) - H + EPS))) +
         ' mm up to the slope at the front.'
     )
   else if (underSlope)

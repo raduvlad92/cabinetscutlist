@@ -121,6 +121,7 @@ export function SizeTab({ intent: i, design, change, unit, missing, convert }: T
   const s = siteOf(i)
   const room = i.ceiling.slope === 'back' ? (ceilingFill(i) ?? 0) : tallest(i)
   const up = Math.min(room, reach(i))
+  const under = i.ceiling.slope === 'back' && up > 0
   const closed = s.right && s.left
   const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm) + ' ' + unit
   const base = (kind: Base['kind']) =>
@@ -141,15 +142,16 @@ export function SizeTab({ intent: i, design, change, unit, missing, convert }: T
         <SizeField
           label="Height"
           value={i.height}
-          range={[300, Math.max(up, 2400)]}
+          range={under ? [Math.min(300, up), up] : [300, Math.max(up, 2400)]}
           onChange={(height, merge) => change(resized(i, { height }), merge)}
           unit={unit}
           missing={missing}
         />
-        {up >= 600 && Math.abs(up - i.height) > 1 && (
+        {under && design.height < i.height - 1 && <p className="hint">The sloped ceiling keeps it at {show(design.height)}.</p>}
+        {up >= (under ? 200 : 600) && Math.abs(up - i.height) > 1 && (
           <div className="chips">
             <button type="button" className="chip" onClick={() => change({ height: up })}>
-              <b>{up < room ? 'As high as boards reach' : 'Up to the ceiling'}</b>
+              <b>{up < room ? 'As high as boards reach' : under && i.ceiling.top === 'flat' ? 'Shelf on top, as high as fits' : 'Up to the ceiling'}</b>
               <span>{show(up)}</span>
             </button>
           </div>

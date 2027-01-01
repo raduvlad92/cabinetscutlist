@@ -307,9 +307,13 @@ test('wide cases offer columns and a sloped ceiling cuts the case to fit under i
   await expect(workshop(page).getByText('Sloped top', { exact: true })).toBeVisible()
   const cuts = await readDownload(page, () => action(page, 'Download cut CSV'))
   expect(cuts).toContain('Bevel both ends 40°')
-  // Or the case stops level under the slope, and its top is an open shelf: nothing is cut at an angle.
+  // Or the front of the top is a level open shelf, and the case follows the slope behind it.
   if (isMobile) await action(page, 'Edit size')
   await action(page, 'Flat, shelf on top')
+  await expect(controls(page).getByLabel('Overall height', { exact: true })).toHaveValue('1157')
+  await expect(main(page).getByText(/The level part is an open shelf with \d+ mm up to the ceiling at the front/)).toBeVisible()
+  // As deep as the case, that shelf makes a plain box: nothing is cut at an angle.
+  await controls(page).getByLabel('Depth of the shelf on top', { exact: true }).fill('400')
   await expect(main(page).getByText(/Flat top under the sloped ceiling: the case stops at 990 mm/)).toBeVisible()
   expect(await readDownload(page, () => action(page, 'Download cut CSV'))).not.toContain('Bevel')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
