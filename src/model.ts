@@ -1,3 +1,5 @@
+import type { Site, Thing } from './room'
+
 export type Style = 'none' | 'hinged' | 'sliding'
 export type Lock = 'width' | 'height' | 'depth' | 'bays' | 'levels' | 'doors'
 export type Priority = 'dimensions' | Lock
@@ -27,7 +29,12 @@ export type Shelf = {
   reuseThickness?: number
   cutDepth?: number
 }
-export type BayRule = { mode?: Mode; levels?: number; omit?: string[]; positions?: Record<string, number>; itemHeight?: number }
+/**
+ * What a bay of a wardrobe is for. 'long': one rail for coats and dresses. 'double': two rails, one above
+ * the other, for shirts, jackets and folded trousers. 'mixed': a rail over shelves. 'shelves': folded clothes.
+ */
+export type Inside = 'long' | 'double' | 'mixed' | 'shelves'
+export type BayRule = { mode?: Mode; levels?: number; omit?: string[]; positions?: Record<string, number>; itemHeight?: number; inside?: Inside }
 export type Intent = {
   form: 'wall' | 'case'
   width: number
@@ -54,6 +61,10 @@ export type Intent = {
   space: { width: number; height: number; depth: number; swing: number }
   ceiling: Ceiling
   base: Base
+  /** The measured room, when there is one: the walls that limit the furniture and the things it must leave clear or reach. */
+  site?: Site
+  /** Set for a wardrobe: bays get rails and shelves for clothes, each by its rule or, without one, a sensible mix. */
+  inside?: 'wardrobe'
   material: {
     name: string
     thickness: number
@@ -84,9 +95,11 @@ export type Intent = {
   }
 }
 /** What the furniture was sized to hold, when it was started from a need rather than from dimensions. */
-export type Purpose = 'books' | 'records' | 'shoes' | 'files' | 'pantry' | 'custom'
-export type Project = { version: 2; name: string; room: string; purpose?: Purpose; intent: Intent }
-export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door' | 'Plinth'
+export type Purpose = 'clothes' | 'books' | 'records' | 'shoes' | 'files' | 'pantry' | 'custom'
+/** How it looks in the room. Colour only: nothing here changes a board. */
+export type Look = { body: string; front: string; wall: string; floor: string }
+export type Project = { version: 2; name: string; room: string; purpose?: Purpose; look?: Look; intent: Intent }
+export type Role = 'Shelf' | 'Side' | 'Top' | 'Base' | 'Back' | 'Divider' | 'Brace rail' | 'Door' | 'Plinth' | 'Filler' | 'Access panel'
 export type Box = { x: number; y: number; z: number; w: number; h: number; d: number }
 /**
  * A panel that is not a plain rectangle, as a convex outline extruded through its thickness. With
@@ -112,6 +125,8 @@ export type Part = {
   existing?: boolean
   shape?: Shape
   cut?: string
+  /** Rectangles sawn out of it for something on the wall, as the volume removed. */
+  cutouts?: Box[]
 }
 export type Supply = { sku: string; name: string; pack: number; unit: string; note?: string; rule?: string }
 export type Hardware = { id: string; sku: string; partIds: string[]; suppliedBy?: string; box?: Box; note?: string; assemblyOnly?: boolean }
@@ -125,6 +140,10 @@ export type Bay = {
   openings: { y: number; height: number; depth: number }[]
   access?: number
   opening?: number
+  /** What it is for, in a wardrobe: as chosen, or by the wardrobe's own mix. */
+  inside?: Inside
+  /** Hanging rails: the height of the rail, how far it is from the front, and the clear drop below it. */
+  rails?: { y: number; z: number; drop: number }[]
 }
 /** `limit` is the angle at which this leaf meets a leaf hinged on the other face of the same divider. */
 export type Door = {
@@ -148,6 +167,30 @@ export type Sheet = {
   t: number
   placements: { id: string; x: number; y: number; a: number; b: number; rotated: boolean }[]
 }
+/** One case of a run of cases that stand side by side. */
+export type CaseBox = { id: string; x: number; width: number; depth: number; bays: number[] }
+/** Something on the wall as the design meets it: where it is from the furniture's own corner, and what was done about it. */
+export type Met = {
+  thing: Thing
+  box: Box
+  /** 'away': not behind the furniture. 'clear': the furniture leaves it free. 'reach': covered, and reached from inside. 'around': built around. */
+  state: 'away' | 'clear' | 'reach' | 'around'
+  /** What to do to reach it, or why it is fine, in a sentence. */
+  note: string
+  warn?: boolean
+}
+/** The measured room in the design's own coordinates (see `Site` for the room's). */
+export type Setting = {
+  /** The side walls: where they stand from the furniture's left edge, and whether they are there. */
+  left: number
+  right: number
+  walls: { left: boolean; right: boolean }
+  /** The wall behind the furniture, from its front face. */
+  back: number
+  height: number
+  depth: number
+  met: Met[]
+}
 export type Design = {
   intent: Intent
   label: string
@@ -170,6 +213,9 @@ export type Design = {
   clearHeight: number
   caseDepth: number
   levels: number
+  /** The cases side by side, when the furniture is more than one. */
+  cases?: CaseBox[]
+  setting?: Setting
 }
 export type Option = { design: Design; changes: { key: string; from: string | number; to: string | number; unit: string }[]; released: Lock[] }
 export type Result = { requested: Design; options: Option[]; conditional: Option[] }

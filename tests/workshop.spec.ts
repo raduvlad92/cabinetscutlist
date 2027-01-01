@@ -21,6 +21,19 @@ const caseProject = async (page: Page) => {
   await action(page, 'Apply bookcase')
 }
 
+const cutList = (page: Page) =>
+  page
+    .getByRole('navigation', { name: 'Steps' })
+    .getByRole('button', { name: /Cut list/ })
+    .click()
+
+// The workshop is the second step: these tests start there.
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!sessionStorage.getItem('boardform-phase')) sessionStorage.setItem('boardform-phase', 'build')
+  })
+)
+
 test('one shelf through bookcase, hinged, sliding and open', async ({ page, isMobile }, info) => {
   const errors = browserErrors(page)
   await page.goto('/')
@@ -334,6 +347,7 @@ test('build pack: figures, cutting order, prices, labels and a share link that r
   await main(page)
     .getByRole('button', { name: /^Cabinet/ })
     .click()
+  await cutList(page)
   const card = main(page).getByRole('region', { name: 'Build pack summary' })
   await expect(card.getByText('18 cuts', { exact: true })).toBeVisible()
   await expect(card.getByText('Intermediate', { exact: true })).toBeVisible()
@@ -380,6 +394,7 @@ test('build pack: figures, cutting order, prices, labels and a share link that r
   await shared.goto(link)
   await expect(shared.getByRole('status').filter({ hasText: 'Opened a shared project' })).toBeVisible()
   await expect(shared.getByLabel('Project name')).toHaveValue('Cabinet')
+  await cutList(shared)
   await expect(shared.locator('.app').getByRole('complementary', { name: 'Workshop lists' }).getByText('Left hinged leaf', { exact: true })).toBeVisible()
   expect(new URL(shared.url()).hash).toBe('')
   await visitor.close()

@@ -173,6 +173,11 @@ export const supplies = Object.fromEntries(
     supply('BACK-SCREW', 'Back screw Ø3 × 20', 25, 'pc', undefined, '2 × ⌈height ÷ 150⌉ + 2 × ⌈width ÷ 150⌉ around the back perimeter.'),
     supply('SHELF-ANGLE', 'Fixed shelf corner angle, 20 × 20 mm', 4, 'pc', undefined, '4 per fixed shelf, 2 on each supporting face.'),
     supply('PIN-5', 'Shelf support pin Ø5', 12, 'pc', undefined, '4 per adjustable shelf, 2 on each supporting face.'),
+    supply('RAIL', 'Oval wardrobe rail 30 × 15 mm, cut to length', 1, 'pc', undefined, '1 per hanging space, as long as the bay is wide less 4 mm.'),
+    supply('RAIL-END', 'Oval rail end support 30 × 15 mm', 2, 'pc', undefined, '2 per rail, one on each side of the bay.'),
+    supply('JOIN-SCREW', 'Wood screw Ø4 × 30', 20, 'pc', undefined, 'Side to side between two cases: 8 on a tall case, 6 on a low one. 4 to 6 per wall strip.'),
+    supply('MAGNET', 'Magnetic catch with plate', 4, 'pc', undefined, '4 per lift-out panel, one near each corner.'),
+    supply('VENT-GRILLE', 'Ventilation grille 400 × 60 mm', 2, 'pc', undefined, '2 per radiator panel, low and high, and 1 over a covered air vent.'),
     supply('ANTI-TIP', 'Furniture restraint angle', 2, 'pc', undefined, '1 per side panel under the top.'),
     supply(
       '71B3750',

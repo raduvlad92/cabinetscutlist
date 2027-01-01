@@ -28,7 +28,7 @@ export type ColumnOption = {
  * shared divider. The suggestion is the fewest columns within COLUMN without meeting leaves.
  */
 export function columnOptions(i: Intent, current: Design, p: Profiles = profiles): { reason: string; options: ColumnOption[] } | null {
-  if (i.form !== 'case' || current.issues.length || !current.bays.length) return null
+  if (i.form !== 'case' || current.issues.length || !current.bays.length || current.cases || i.inside) return null
   const t = i.material.thickness
   const clearW = i.width - 2 * t
   const now = current.bays.length

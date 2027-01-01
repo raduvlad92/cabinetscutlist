@@ -144,7 +144,7 @@ export function IsoView({
   } else if (!wall && parts.length) {
     // Under a slope the case is taller at the front than at the back: both heights are shown, and the
     // width moves to the front edge of the base, clear of the ceiling.
-    const side = parts.find(p => p.id === 'F-R' && p.shape)
+    const side = parts.filter(p => p.id.endsWith('F-R') && p.shape).at(-1)
     if (side) {
       const back = Math.max(...side.shape!.profile.map(([z]) => z))
       const backTop = Math.max(...side.shape!.profile.filter(([z]) => z > back - 1e-6).map(([, y]) => y))

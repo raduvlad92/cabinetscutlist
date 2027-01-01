@@ -20,7 +20,8 @@ const outline = (profile: [number, number][]) =>
   Math.abs(profile.reduce((sum, [x, y], n) => sum + x * profile[(n + 1) % profile.length][1] - profile[(n + 1) % profile.length][0] * y, 0)) / 2
 /** Mass of a board in kg. A panel cut to a slope weighs what its outline covers. */
 export const partMass = (p: Part, density: number) =>
-  ((p.shape ? outline(p.shape.profile) * (p.shape.axis === 'x' ? p.box.w : p.box.d) : p.a * p.b * p.t) * density) / 1e9
+  ((p.shape ? outline(p.shape.profile) * (p.shape.axis === 'x' ? p.box.w : p.box.d) : p.a * p.b * p.t) * density) / 1e9 -
+  (p.cutouts ?? []).reduce((sum, c) => sum + (c.w * c.h * c.d * density) / 1e9, 0)
 
 export type Load = {
   /** Every board together, kg. Fittings are not counted. */
@@ -137,7 +138,7 @@ export function cutPlan(d: Design): CutPlan {
     sheets,
     cuts: sheets.reduce((sum, s) => sum + s.cuts.length, 0),
     yield: bought ? sheets.reduce((sum, s) => sum + s.used * s.sheet.length * s.sheet.width, 0) / bought : 0,
-    angled: d.parts.filter(p => p.cut && !p.existing).map(p => p.id),
+    angled: d.parts.filter(p => p.cut && !p.existing && (p.shape || p.role === 'Top')).map(p => p.id),
     offcuts: sheets.flatMap(s => s.offcuts)
   }
 }
@@ -242,6 +243,13 @@ export function toolList(d: Design, cutting: Cutting, plan: CutPlan): Tool[] {
       'Sliding bevel, and a saw that tilts',
       'The ' + fmt(d.intent.ceiling.angle) + '° edges on ' + plan.angled.join(', ') + (cutting === 'store' ? ': a store cuts square only.' : '.')
     )
+  const sawn = d.parts.filter(p => p.cutouts?.length || p.role === 'Access panel')
+  if (sawn.length)
+    need(
+      'jigsaw',
+      'Jigsaw and a Ø10 mm wood bit',
+      'Openings and notches for what is on the wall, in ' + plural(sawn.length, 'board') + ': drill the corners, then saw from hole to hole.'
+    )
   if (joints) {
     need('confirmat', 'Confirmat step drill bit, Ø5/7 mm', plural(joints, 'confirmat joint') + ': the bit drills pilot, shank and countersink in one pass.')
     need('clamps', 'Two corner or bar clamps', 'Hold each panel square while you drill and screw the case.')
@@ -283,6 +291,8 @@ export const pace = {
   sheet: 10,
   cut: 5,
   angled: 15,
+  /** An opening or a notch: marked out, corners drilled, sawn and tried against the wall. */
+  opening: 20,
   sand: 4,
   band: 7,
   joint: 3,
@@ -320,6 +330,7 @@ export function effort(d: Design, cutting: Cutting, plan: CutPlan): Effort {
   const hinged = d.doors.length - d.runs.reduce((sum, r) => sum + r.ids.length, 0)
   const edge = exposedEdge(d)
   const angled = plan.angled.length
+  const sawn = d.parts.reduce((sum, p) => sum + (p.cutouts?.length ?? 0) + (p.role === 'Access panel' ? 2 : 0), 0)
   if (fresh)
     phase(
       'cut',
@@ -330,6 +341,7 @@ export function effort(d: Design, cutting: Cutting, plan: CutPlan): Effort {
         : plural(angled, 'angled board') + ' at home; the store cuts the rest'
     )
   phase('edges', m.edge > 0 ? 'Edge banding' : 'Sanding edges', edge * (m.edge > 0 ? pace.band : pace.sand), fmt(edge) + ' m of exposed edge')
+  phase('openings', 'Openings and notches', sawn * pace.opening, plural(sawn, 'cut-out') + ' round what is on the wall')
   phase(
     'drill',
     'Marking and drilling',
@@ -376,6 +388,10 @@ export function skill(d: Design, cutting: Cutting, plan: CutPlan): Skill {
   if (d.doors.length && !d.runs.length) rate(3, 'Hinge cups are drilled to an exact depth and edge distance. Try one on an offcut first.')
   if (d.runs.length) rate(3, 'Sliding tracks must be parallel, top and bottom, for the leaves to run freely.')
   if (plan.angled.length) rate(4, 'Angled cuts on ' + plan.angled.join(', ') + ' follow the ceiling: measure the slope twice.')
+  const sawn = d.parts.filter(p => p.cutouts?.length)
+  if (sawn.length)
+    rate(4, 'Openings for what is on the wall: measure each one on the wall itself, twice, before you saw ' + sawn.map(p => p.id).join(', ') + '.')
+  if (d.cases) reasons.push(d.cases.length + ' cases in a row: each is simple, and they are levelled and screwed together in place.')
   if (d.parts.length > 16) reasons.push(d.parts.length + ' boards: label each one as it comes off the saw.')
   if (cutting === 'store' && d.parts.some(p => !p.existing))
     reasons.push('Store-cut boards take out the hardest part for a beginner: long, straight, square cuts.')
@@ -485,6 +501,16 @@ export function glossary(d: Design, cutting: Cutting, plan: CutPlan): Word[] {
     framed && { term: 'Level', meaning: 'One storage space in a bay: the floor of the case or a shelf, with the room above it.' },
     role('Divider') && { term: 'Divider', meaning: 'An upright board inside the case. It splits the case into bays and holds the shelves up.' },
     role('Back') && { term: 'Applied back', meaning: 'A thin sheet screwed onto the back of the case. It is what keeps the case square.' },
+    !!d.cases && {
+      term: 'Case',
+      meaning:
+        'One closed box of boards. This furniture is ' + (d.cases?.length ?? 0) + ' of them side by side: ' + (d.cases ?? []).map(c => c.id).join(', ') + '.'
+    },
+    role('Filler') && {
+      term: 'Strip',
+      meaning: 'A narrow board between the case and the wall. It hides the gap that lets the case slide in, and is planed to follow the wall.'
+    },
+    d.parts.some(p => p.cutouts?.length) && { term: 'Notch', meaning: 'A corner or a piece sawn out of the edge of a board, so it fits round something.' },
     role('Brace rail') && { term: 'Rear rail', meaning: 'A strip across the back of an open case. It stiffens the case in place of a full back.' },
     has(sku => sku === 'SHIM') && {
       term: 'Plinth',

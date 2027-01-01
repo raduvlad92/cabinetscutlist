@@ -2,6 +2,7 @@ import { useId, type KeyboardEvent, type ReactNode } from 'react'
 import { fmt, round, type Box, type Design, type Part } from './model'
 import { ina, openBox } from './shapes'
 import { rove, tabStop } from './roving'
+import { Cut, Outline, roomRound } from './roomLines'
 
 type Props = {
   design: Design
@@ -19,6 +20,7 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
   const uid = useId().replace(/:/g, '')
   const wall = d.intent.form === 'wall'
   const room = d.intent.space.swing
+  const around = roomRound(d)
   const hinged = d.doors.filter(door => door.hand)
   const leaf = (id: string) => d.parts.find(p => p.id === id)
   const reach = fronts === 'open' ? Math.max(0, ...hinged.map(door => leaf(door.id)?.box.w ?? 0)) : 0
@@ -28,7 +30,7 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
   const front = Math.max(reach, room > 0 && !wall ? room : 0)
   const scale = Math.max(0.01, Math.min(500 / W, 270 / (D + front + (wall ? 60 : 30))))
   const ox = 330 - (W * scale) / 2 - (wall ? (board?.box.x ?? 0) : 0) * scale
-  const top = Math.max(46, 200 - ((D + front) * scale) / 2 - 10)
+  const top = Math.max(46 + (around && !wall ? Math.max(0, around.back - D) * scale : 0), 200 - ((D + front) * scale) / 2 - 10)
   // Wall boards are drawn from their own front edge; their back edge is the wall plane.
   const z0 = wall ? (board?.box.z ?? 0) : 0
   const sx = (x: number) => ox + x * scale
@@ -98,10 +100,28 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
       </pattern>
     </defs>
   )
+  // The wall behind, where it really is: a case held off it by a skirting board or a column shows the gap.
+  const back = Math.max(z0 + D, around && !wall ? around.back : 0)
   const wallBand = (x0: number, x1: number) => (
     <g className="plan-wall">
-      <rect x={sx(x0)} y={sy(z0 + D) - 14} width={(x1 - x0) * scale} height="14" fill={'url(#' + uid + 'w)'} />
-      <line x1={sx(x0)} x2={sx(x1)} y1={sy(z0 + D)} y2={sy(z0 + D)} stroke="#8092b1" strokeWidth="1.5" />
+      <rect x={sx(x0)} y={sy(back) - 14} width={(x1 - x0) * scale} height="14" fill={'url(#' + uid + 'w)'} />
+      <line x1={sx(x0)} x2={sx(x1)} y1={sy(back)} y2={sy(back)} stroke="#8092b1" strokeWidth="1.5" />
+    </g>
+  )
+  /** The side walls and what is on the walls, seen from above; what the cut goes over is dashed. */
+  const roomPlan = around && !wall && (
+    <g className="room-lines">
+      {around.things.map(({ thing, box: b, name, solid }) => {
+        const [x1, y1] = P(b.x, b.z + b.d)
+        const cut = b.y < d.height / 2 && b.y + b.h > d.height / 2
+        return (
+          <Outline key={thing.id} x={x1} y={y1} w={b.w * scale} h={b.d * scale} name={name} solid={solid && cut} hidden={!cut} label={solid ? 'in' : null} />
+        )
+      })}
+      <g className="ceiling-line">
+        {around.left !== undefined && <Cut from={P(around.left, -front)} to={P(around.left, back)} out={[-7, 7]} />}
+        {around.right !== undefined && <Cut from={P(around.right, -front)} to={P(around.right, back)} out={[7, -7]} />}
+      </g>
     </g>
   )
 
@@ -210,7 +230,8 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
   return (
     <svg className="drawing drawing-plan" viewBox="0 0 660 390" role="group" aria-label="Plan drawing" onKeyDown={rove}>
       {defs}
-      {wallBand(-30, d.width + 30)}
+      {wallBand(around?.left ?? -30, around?.right ?? d.width + 30)}
+      {roomPlan}
       {below.map(p => rect(p.box, 'below', p))}
       {cut.map(p => rect(p.box, 'cut', p))}
       {above.map(p => rect(p.box, 'above', p))}
@@ -225,7 +246,7 @@ export function PlanView({ design: d, fronts, selected, onSelect, bay = 0 }: Pro
         />
       ))}
       {fill}
-      {dimension(P(0, D), P(d.width, D), fmt(d.width) + ' mm', 24)}
+      {dimension(P(0, D), P(d.width, D), fmt(d.width) + ' mm', 24 + (back - z0 - D) * scale)}
       {dimension(P(0, 0), P(0, D), fmt(D) + ' mm', 30)}
       {notes}
       <text className="plan-caption" x="330" y="378" textAnchor="middle">

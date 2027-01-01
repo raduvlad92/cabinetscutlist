@@ -1,5 +1,6 @@
 import { profiles, type Profiles } from '../catalogue'
 import type { Intent, Lock, Option, Result } from '../model'
+import { kindInfo } from '../room'
 import { evaluate, type Candidate } from './evaluate'
 
 /** Bounds on the repair search: nodes expanded, designs built, and wall-clock time. */
@@ -40,13 +41,21 @@ function changes(a: Intent, b: Intent): Option['changes'] {
         add('Bay ' + (key + 1) + ' ' + shelf.id + ' shelf position', old?.positions?.[shelf.id] ?? shelf.y, next?.positions?.[shelf.id] ?? shelf.y, 'mm')
     }
     add('Track mounting', a.slidingMount, b.slidingMount)
+    if (a.site && b.site) {
+      add('Distance from the left', a.site.x, b.site.x, 'mm')
+      for (const thing of a.site.things) {
+        const other = b.site.things.find(t => t.id === thing.id)
+        const k = kindInfo(thing.kind)
+        if (other) add(k.name, thing.cover ? k.over : k.keep, other.cover ? k.over : k.keep)
+      }
+    }
   }
   return result
 }
 
 /** The fields a repair may change, as a key: two intents with the same key build the same design. */
 function signature(i: Intent) {
-  return JSON.stringify([i.width, i.height, i.depth, i.bays, i.bayMode, i.levels, i.doors, i.slidingMount, i.shelves, i.bayRules])
+  return JSON.stringify([i.width, i.height, i.depth, i.bays, i.bayMode, i.levels, i.doors, i.slidingMount, i.shelves, i.bayRules, i.site?.x, i.site?.things])
 }
 
 /** Order two scores by their first figure that differs. */
@@ -63,10 +72,19 @@ export function solve(intent: Intent, customProfiles: Profiles = profiles): Resu
   const queue = [first]
   const seen = new Set([signature(intent)])
   const ratio = (a: number, b: number) => Math.abs(b - a) / Math.max(Math.abs(a), 1)
+  // Moving along the wall is counted against the width, and building over something the user kept clear as a real change.
+  const cost = (e: Option['changes'][number]) =>
+    e.key === 'Distance from the left'
+      ? Math.abs(Number(e.to) - Number(e.from)) / Math.max(1, intent.width) / 4
+      : typeof e.from === 'number' && typeof e.to === 'number'
+        ? ratio(e.from, e.to)
+        : intent.site?.things.some(t => kindInfo(t.kind).name === e.key)
+          ? 0.2
+          : 0
   const score = (c: Candidate) => {
     const i = c.intent
     const edits = changes(intent, i)
-    const weights = edits.map(e => ({ key: e.key, cost: typeof e.from === 'number' && typeof e.to === 'number' ? ratio(e.from, e.to) : 0 }))
+    const weights = edits.map(e => ({ key: e.key, cost: cost(e) }))
     const priority = weights.filter(e => (intent.priority === 'dimensions' ? /width|height|depth/.test(e.key) : e.key.includes(intent.priority)))
     const roles = i.doors === intent.doors ? 0 : 1
     const extras = Math.max(0, c.design.parts.length - first.design.parts.length) + Math.max(0, c.design.hardware.length - first.design.hardware.length)

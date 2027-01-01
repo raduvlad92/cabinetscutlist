@@ -27,6 +27,10 @@ export type ArtKey =
   | 'clip'
   | 'shims'
   | 'bracket'
+  | 'rail'
+  | 'rail-end'
+  | 'magnet'
+  | 'grille'
 
 /**
  * A thing on the shopping list in plain words, for someone who has never been to the fittings aisle:
@@ -94,6 +98,36 @@ const WORDS: Record<string, SupplyInfo> = {
     'Shelf pins, 5 mm',
     'Little pegs that push into holes in the sides. A shelf rests on four of them and can be moved up or down later.',
     '5 mm shelf support pins.'
+  ),
+  RAIL: info(
+    'rail',
+    'Clothes rails',
+    'The bars the hangers go on. Each is cut to the width of its space.',
+    'Oval wardrobe rail, 30 × 15 mm. Take the lengths: many shops cut it for you.'
+  ),
+  'RAIL-END': info(
+    'rail-end',
+    'Rail holders',
+    'A small cup on each side of the space. The rail drops into the pair.',
+    'End supports for a 30 × 15 mm oval rail.'
+  ),
+  'JOIN-SCREW': info(
+    'screw-small',
+    'Wood screws, 4 × 30 mm',
+    'They screw two cases side by side, and hold the wall strips. Just short enough not to come out the other side.',
+    'Wood screws 4 × 30 mm, countersunk.'
+  ),
+  MAGNET: info(
+    'magnet',
+    'Magnetic catches',
+    'They hold a panel in place that you can still pull off by hand.',
+    'Magnetic door catches with their metal plates.'
+  ),
+  'VENT-GRILLE': info(
+    'grille',
+    'Air grilles',
+    'Slotted covers that let air and warmth through.',
+    'Ventilation grilles, about 400 × 60 mm, aluminium or plastic.'
   ),
   'ANTI-TIP': info(
     'restraint',

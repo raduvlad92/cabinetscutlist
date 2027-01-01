@@ -169,56 +169,63 @@ export function meetingLeaves({ p, d, clashes }: Build, { bays }: Frame): void {
  * turning their plan outlines (leaf and pull) a tenth of a degree at a time. Null if they never touch.
  */
 function meetAngle(d: Design, a: Door, b: Door, max: number): number | null {
-  type P = [number, number]
-  // Each leaf and its pull as plan rectangles in the closed position, built once.
-  const closed = (door: Door) => {
-    const part = d.parts.find(p => p.id === door.id)!,
-      box = part.box,
-      handle = pull(d, part)
-    const rect = (x0: number, x1: number, z0: number, z1: number): P[] => [
-      [x0, z0],
-      [x1, z0],
-      [x1, z1],
-      [x0, z1]
-    ]
-    const rects = [rect(box.x, box.x + box.w, 0, box.d)]
-    if (handle) rects.push(rect(handle.x - handle.width / 2, handle.x + handle.width / 2, handle.kind === 'bar' ? -24 - handle.width : -1, 0))
-    return { rects, pivot: door.pivot, sign: door.hand === 'left' ? -1 : 1 }
-  }
-  const [first, second] = [closed(a), closed(b)]
-  const opened = (door: ReturnType<typeof closed>, deg: number) => {
-    const s = (door.sign * deg * Math.PI) / 180,
-      cos = Math.cos(s),
-      sin = Math.sin(s)
-    return door.rects.map(r => r.map(([x, z]): P => [door.pivot + (x - door.pivot) * cos - z * sin, (x - door.pivot) * sin + z * cos]))
-  }
-  const apart = (p: P[], q: P[]) =>
-    [p, q].some(poly =>
-      poly.some((v, i) => {
-        const w = poly[(i + 1) % poly.length],
-          nx = w[1] - v[1],
-          nz = v[0] - w[0]
-        let pMin = Infinity,
-          pMax = -Infinity,
-          qMin = Infinity,
-          qMax = -Infinity
-        for (const u of p) {
-          const k = u[0] * nx + u[1] * nz
-          if (k < pMin) pMin = k
-          if (k > pMax) pMax = k
-        }
-        for (const u of q) {
-          const k = u[0] * nx + u[1] * nz
-          if (k < qMin) qMin = k
-          if (k > qMax) qMax = k
-        }
-        return pMax < qMin + 0.01 || qMax < pMin + 0.01
-      })
-    )
+  const [first, second] = [closedLeaf(d, a), closedLeaf(d, b)]
   const touching = (deg: number) => {
-    const other = opened(second, deg)
-    return opened(first, deg).some(p => other.some(q => !apart(p, q)))
+    const other = openedLeaf(second, deg)
+    return openedLeaf(first, deg).some(p => other.some(q => !apart(p, q)))
   }
+  return firstTouch(touching, max)
+}
+
+type P = [number, number]
+export const planRect = (x0: number, x1: number, z0: number, z1: number): P[] => [
+  [x0, z0],
+  [x1, z0],
+  [x1, z1],
+  [x0, z1]
+]
+/** A leaf and its pull as plan rectangles in the closed position. */
+export function closedLeaf(d: Design, door: Door) {
+  const part = d.parts.find(p => p.id === door.id)!,
+    box = part.box,
+    handle = pull(d, part)
+  const rects = [planRect(box.x, box.x + box.w, 0, box.d)]
+  if (handle) rects.push(planRect(handle.x - handle.width / 2, handle.x + handle.width / 2, handle.kind === 'bar' ? -24 - handle.width : -1, 0))
+  return { rects, pivot: door.pivot, sign: door.hand === 'left' ? -1 : 1 }
+}
+/** Those rectangles with the leaf opened by `deg` degrees. */
+export function openedLeaf(door: ReturnType<typeof closedLeaf>, deg: number) {
+  const s = (door.sign * deg * Math.PI) / 180,
+    cos = Math.cos(s),
+    sin = Math.sin(s)
+  return door.rects.map(r => r.map(([x, z]): P => [door.pivot + (x - door.pivot) * cos - z * sin, (x - door.pivot) * sin + z * cos]))
+}
+/** Whether two convex plan outlines are apart. */
+export const apart = (p: P[], q: P[]) =>
+  [p, q].some(poly =>
+    poly.some((v, i) => {
+      const w = poly[(i + 1) % poly.length],
+        nx = w[1] - v[1],
+        nz = v[0] - w[0]
+      let pMin = Infinity,
+        pMax = -Infinity,
+        qMin = Infinity,
+        qMax = -Infinity
+      for (const u of p) {
+        const k = u[0] * nx + u[1] * nz
+        if (k < pMin) pMin = k
+        if (k > pMax) pMax = k
+      }
+      for (const u of q) {
+        const k = u[0] * nx + u[1] * nz
+        if (k < qMin) qMin = k
+        if (k > qMax) qMax = k
+      }
+      return pMax < qMin + 0.01 || qMax < pMin + 0.01
+    })
+  )
+/** The largest angle up to `max` a leaf opens to before `touching` says it meets something; null when nothing is in the way. */
+export function firstTouch(touching: (deg: number) => boolean, max: number): number | null {
   // Coarse steps find the first contact, bisection narrows it, and the last tenth of a degree is walked.
   if (touching(0)) return 0
   let free = 0,

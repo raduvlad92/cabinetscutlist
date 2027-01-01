@@ -1,10 +1,13 @@
 import type { Profiles } from '../catalogue'
 import { fmt, lift as liftOf, round, type Box, type Design, type Hardware, type Intent, type Issue, type Lock, type Part, type Role } from '../model'
 import { autoBays, caseCover } from './bays'
+import { BACK_CLEAR, type Place } from './plan'
 import { EPS } from './shared'
 
 /** The fields of an intent a repair may change. */
-export type Patch = Partial<Pick<Intent, 'width' | 'height' | 'depth' | 'bays' | 'bayMode' | 'levels' | 'doors' | 'shelves' | 'bayRules' | 'slidingMount'>>
+export type Patch = Partial<
+  Pick<Intent, 'width' | 'height' | 'depth' | 'bays' | 'bayMode' | 'levels' | 'doors' | 'shelves' | 'bayRules' | 'slidingMount' | 'site'>
+>
 /** One way to put a fault right: the change to the intent and the locks it would release. */
 export type Repair = { patch: Patch; locks: Lock[] }
 /** What to work out beyond the parts: see `evaluate`. */
@@ -23,11 +26,12 @@ export type Flags = { complete: boolean; clashes: boolean }
  * - `issue` records a fault and `suggest` a repair; `bound` does both for a dimension outside its limits.
  * - `add` adds a part, `hw` one piece of hardware and `many` several alike.
  * - `up` and `down` round to the shop increment.
+ * - `place` says what is on the wall behind this case, when the room has been measured.
  */
 export type Build = ReturnType<typeof createBuild>
 
 /** Start an empty design for an intent, with its derived dimensions and the helpers every phase uses. */
-export function createBuild(input: Intent, p: Profiles, flags: Flags) {
+export function createBuild(input: Intent, p: Profiles, flags: Flags, place: Place = { behind: [], backClear: BACK_CLEAR }) {
   // Fronts set to cover a bay that no longer exists cover the whole case instead.
   const lostScope =
     input.form === 'case' &&
@@ -119,6 +123,7 @@ export function createBuild(input: Intent, p: Profiles, flags: Flags) {
   const panelMass = (w: number, h: number) => (w * h * t * m.density) / 1e9
   return {
     ...flags,
+    place,
     input,
     i,
     p,

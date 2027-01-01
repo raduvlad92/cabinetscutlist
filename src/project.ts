@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { KINDS, type ThingKind } from './room'
 import { defaultIntent, defaultProject, type Design, type Project } from './model'
 import { groupParts } from './workshop'
 
@@ -15,6 +16,36 @@ const shelf = z.object({
 })
 const mode = z.enum(['manual', 'target', 'auto'])
 const lock = z.enum(['width', 'height', 'depth', 'bays', 'levels', 'doors'])
+const inside = z.enum(['long', 'double', 'mixed', 'shelves'])
+const kinds = KINDS.map(k => k.kind) as [ThingKind, ...ThingKind[]]
+const colour = z.string().max(40)
+/** The measured room. Added within version 2: a project without one stands in no room in particular. */
+const site = z.object({
+  width: metric,
+  measured: z.boolean().optional(),
+  height: metric,
+  depth: metric,
+  left: z.boolean(),
+  right: z.boolean(),
+  x: metric,
+  skirting: z.object({ height: metric, depth: metric, cut: z.boolean() }),
+  things: z
+    .array(
+      z.object({
+        id: z.string().regex(/^T\d{1,6}$/),
+        kind: z.enum(kinds),
+        on: z.enum(['back', 'left', 'right']),
+        at: metric,
+        y: metric,
+        width: metric,
+        height: metric,
+        depth: metric,
+        cover: z.boolean()
+      })
+    )
+    .max(60),
+  nextId: z.number().int().min(1).max(999999)
+})
 const index = z.string().regex(/^(?:[0-9]|1[01])$/)
 /** What a project saved before the base existed stands on. Frozen here, so old files and links keep reading the same. */
 const FLOOR = { kind: 'floor', height: 100, setback: 25 } as const
@@ -24,7 +55,9 @@ const schema = z
     name: z.string().max(200),
     room: z.string().max(200),
     // Added within version 2. A purpose this version does not know reads as none.
-    purpose: z.enum(['books', 'records', 'shoes', 'files', 'pantry', 'custom']).optional().catch(undefined),
+    purpose: z.enum(['clothes', 'books', 'records', 'shoes', 'files', 'pantry', 'custom']).optional().catch(undefined),
+    // How it looks in the room. A colour this version does not know falls back to the usual one when it is drawn.
+    look: z.object({ body: colour, front: colour, wall: colour, floor: colour }).optional().catch(undefined),
     intent: z.object({
       form: z.enum(['wall', 'case']),
       width: metric,
@@ -52,6 +85,7 @@ const schema = z
           levels: metric.optional(),
           omit: z.array(z.string().max(12)).max(100).optional(),
           itemHeight: metric.optional(),
+          inside: inside.optional(),
           positions: z.record(z.string().regex(/^S\d{2,6}$/), metric).optional()
         })
       ),
@@ -70,6 +104,8 @@ const schema = z
         .default(defaultIntent.ceiling),
       // Added within version 2: files saved before the base existed stand on the floor.
       base: z.object({ kind: z.enum(['floor', 'plinth', 'feet']), height: metric, setback: metric }).default(FLOOR),
+      site: site.optional(),
+      inside: z.literal('wardrobe').optional(),
       material: z.object({
         name: z.string().max(80),
         thickness: metric,
@@ -283,7 +319,7 @@ export function cutCSV(d: Design, status: string) {
       'Finished width mm',
       'Saw blank length mm',
       'Saw blank width mm',
-      'Angled cuts',
+      'Extra cuts',
       'Grain',
       'Edge treatment',
       'Machining / reference',

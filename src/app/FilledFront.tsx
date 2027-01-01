@@ -126,6 +126,69 @@ function ItemShape({ item }: { item: Item }) {
           <path className="writing" d={'M' + at(0, 0.94) + ' L' + at(1, 0.94) + ' M' + at(0, 0.06) + ' L' + at(1, 0.06)} />
         </g>
       )
+    case 'garment': {
+      // Seen along the rail a garment shows its shoulder and sleeve, narrow at the hook.
+      const neck = y + h - 58
+      return (
+        <g>
+          <path className="hook" d={'M' + r1(x + w / 2) + ' ' + neck + ' L' + r1(x + w / 2) + ' ' + r1(y + h)} />
+          <path
+            className="item"
+            d={
+              'M' +
+              r1(x + w * 0.5) +
+              ' ' +
+              neck +
+              ' Q' +
+              r1(x + w) +
+              ' ' +
+              r1(neck - 20) +
+              ' ' +
+              r1(x + w) +
+              ' ' +
+              r1(neck - 90) +
+              ' L' +
+              r1(x + w * 0.94) +
+              ' ' +
+              y +
+              ' L' +
+              r1(x + w * 0.06) +
+              ' ' +
+              y +
+              ' L' +
+              x +
+              ' ' +
+              r1(neck - 90) +
+              ' Q' +
+              x +
+              ' ' +
+              r1(neck - 20) +
+              ' ' +
+              r1(x + w * 0.5) +
+              ' ' +
+              neck +
+              ' Z'
+            }
+            fill={item.colour}
+          />
+          {item.variant !== 4 && <path className="writing" d={'M' + r1(x + w * 0.5) + ' ' + r1(neck - 30) + ' L' + r1(x + w * 0.5) + ' ' + r1(y + 12)} />}
+        </g>
+      )
+    }
+    case 'fold':
+      return <rect className="item" x={x} y={y} width={w} height={h} rx={Math.min(h / 2, 14)} fill={item.colour} />
+    case 'bag':
+      return (
+        <g>
+          <path
+            className="strap"
+            d={'M' + at(0.28, 0.72) + ' Q' + at(0.3, 1) + ' ' + at(0.5, 1) + ' Q' + at(0.7, 1) + ' ' + at(0.72, 0.72)}
+            stroke={item.colour}
+          />
+          <rect className="item" x={x} y={y} width={w} height={h * 0.74} rx="18" fill={item.colour} />
+          <rect x={x + w * 0.44} y={y + h * 0.5} width={w * 0.12} height={h * 0.1} fill={item.accent} />
+        </g>
+      )
     case 'box':
       return (
         <g>
@@ -247,6 +310,9 @@ export const FilledFront = memo(function FilledFront({ design: d, purpose, class
         {items.map((item, n) => (
           <ItemShape key={n} item={item} />
         ))}
+        {d.bays.flatMap(bay =>
+          (bay.rails ?? []).map(rail => <rect key={bay.id + '/' + rail.y} className="rail" x={bay.x} y={rail.y - 15} width={bay.width} height="30" />)
+        )}
         {boards.map(p => (
           <rect key={p.id} className="board" x={p.box.x} y={p.box.y} width={p.box.w} height={p.box.h} />
         ))}

@@ -1,6 +1,6 @@
 # Boardform
 
-A client-side shelf and cabinet configurator for cutting and assembling rectangular furniture at home. It opens with one 800 × 250 × 18 mm shelf and two wall brackets. On a first visit a short welcome offers five examples to start from (wall shelf, bookcase, cabinet with hinged doors, sliding-door sideboard, bookcase under an attic slope); **Examples** in the Configure column brings them back, and starting from one is a single undo step. After one visit the app also opens offline (a small service worker keeps the last copy).
+A client-side planner for shelves, cabinets and fitted wardrobes you build at home. It works in two steps: **1 Design** shows the finished piece in your own room, and **2 Cut list and build** turns it into boards to cut, things to buy and steps to follow. It opens with one 800 × 250 × 18 mm shelf and two wall brackets. On a first visit a short welcome offers six examples to start from (wall shelf, bookcase, cabinet with hinged doors, sliding-door sideboard, bookcase under an attic slope, wardrobe fitted around a column); **Examples** in the Configure column brings them back, and starting from one is a single undo step. After one visit the app also opens offline (a small service worker keeps the last copy).
 
 ## Run locally
 
@@ -19,9 +19,27 @@ Merge a pull request to `main` to release to [cutlist.deletecookies.dev](https:/
 
 The GitHub `production` environment holds the `CLOUDFLARE_ACCOUNT_ID` variable and the Worker-scoped `CLOUDFLARE_API_TOKEN` secret. The hostname is managed under the Worker's Custom Domains in Cloudflare. Run `BOARDFORM_TEST_URL=https://cutlist.deletecookies.dev npm run test:browser` to check the live release.
 
+## Step 1: design it in your room
+
+The first step is only about what you can see. Nothing about boards, screws or stock is asked here; all of that waits in step 2. The picture is a live 3D room with daylight through a window, real surfaces (birch, oak, walnut or paint; floorboards, herringbone, tiles, carpet) and the things the piece will hold. Five tabs change it:
+
+- **Size.** Width, height and depth, by typing or by slider, with one tap to fill the space there is ("From the column to the right wall, 1650 mm", "Up to the ceiling").
+- **Room.** Say whether a wall closes the space on the left, on the right or on both sides, then add what your house has: **column, wall, beam, radiator, power outlet, light switch, water outlet, pipes, air vent, fuse box, window, room door**, and the skirting board. Tap to add one, drag it where it belongs in the picture, or type its distances. Each can hang on the back wall or a side wall.
+- **Inside.** How many columns, and what each is for: long clothes, two rails, a rail with shelves, or shelves.
+- **Look.** The colour of the case and the doors, the walls and the floor.
+- **Strength.** How full it is, how far each shelf bends under that load (drawn ten times larger), and a pull at the top to see whether it tips over, standing loose or fixed to the wall.
+
+**For everything on the wall there is one question: what should the furniture do about it?** *Leave it clear*, and nothing is built in front of it: the furniture stops beside it, or stands on both sides of it. *Cover it*, and it stays within reach from inside: an outlet comes through an opening in the back with room for a plug, a valve gets an opening a hand fits through, a radiator goes behind a panel that lifts out, a vent breathes through a grille, pipes go behind a cover that screws off. A column is built around with a shallower case in front of it, or the furniture stops at its side. Windows and room doors are never covered, and the swing of a room door is kept free. Whatever is decided, the card says in a sentence what will be built, and a choice that cannot be built offers ways on as buttons.
+
+**What the room does to the plan** (`src/solver/plan.ts`, `run.ts`, `openings.ts`): a wide piece is made as cases side by side, none wider than can be carried and stood up, screwed together in place. Against a wall, a 20 mm strip fills the last gap and is trimmed to the wall, because walls are never straight. A skirting board holds the cases off the wall unless it is sawn away. Openings in backs and sides, lift-out panels, strips, rails and the cases' order of building all go into the cut list, the shopping list, the drawings and the build steps. Doors are turned against walls, columns and things beside the case, and the plan says where one cannot open fully.
+
+**Physics** (`src/physics.ts`): hinged doors swing with weight and stop where they meet something, clothes sway and settle when they are moved, boards drop into place when the piece changes, shelves bend by the beam formula with the stiffness of the material and the weight of what they hold, and the balance test compares a pull at the top with the weight that holds the piece down. These are checks to plan with, not a structural proof.
+
+A wardrobe's rails hang at 2050 mm at most, with 1450 mm free under a rail for coats and about 950 mm for shirts, and need 470 mm of depth; a column too narrow or too shallow for hangers gets shelves. The room, the look and the layout travel with the project file and the share link.
+
 ## Start from what it will hold
 
-The start screen asks one question: **What will it hold?** Pick books, vinyl records, shoes, A4 files, jars and tins, or "something else" with the size of your largest item. Each choice is drawn as a small case full of those things, so the words are not needed to tell them apart.
+The start screen asks one question: **What will it hold?** Pick clothes, books, vinyl records, shoes, A4 files, jars and tins, or "something else" with the size of your largest item. Each choice is drawn as a small case full of those things, so the words are not needed to tell them apart.
 
 **Pick a ready-made design.** Every need then shows four designs drawn full: books on the shelves, records in their sleeves with one face out, pairs of shoes, a row of files, jars and tins. Each card gives the name, the size and how many fit ("≈ 630 records"). The sizes come from furniture people already know and from the room they go in: a bookcase the size of a Billy (80 × 202 cm, or 40 cm for the narrow one), a shelf under a window sill (85 cm), the 33 cm record cube of a Kallax (77 × 77, 147 × 77 and 147 × 147 cm), a hall bench you can sit on (50 cm), a larder unit 60 cm wide and a cellar rack 180 cm tall. The first design is the one the sizes start from. The list, with where each size comes from, is in `src/presets.ts`.
 
@@ -31,7 +49,7 @@ The start screen asks one question: **What will it hold?** Pick books, vinyl rec
 - **Bays follow the weight.** Records weigh about 60 kg a metre, so no record shelf spans more than 650 mm; shoes weigh 10 kg a metre and may span 850 mm. The width is split into the fewest equal bays that keep every shelf under its span.
 - **It counts what fits.** "3 levels in each of 2 bays, room for about 630 records" is shown before the plan is created, stays in the summary under the drawing ("Room for") and follows every later change of size.
 - **Boards come out in whole millimetres.** A width that would divide into bays of 440.667 mm is made a millimetre or two narrower instead, and the start screen says so ("2 mm narrower than your space, so every board measures a whole millimetre").
-- **It says when the plan will not fit.** An item taller than the room gives the smallest case that can be built, with a warning that it is larger than the space given. A size outside 300 to 2400 mm shows no plan at all.
+- **It says when the plan will not fit.** An item taller than the room gives the smallest case that can be built, with a warning that it is larger than the space given. A size outside 300 to 2400 mm (600 to 6000 mm wide for a wardrobe) shows no plan at all.
 
 **Create this plan** opens it as an ordinary project named after the design, so everything below still applies. The 3D view shows the case full, with any doors open; **Hide records** (or books, shoes, files, jars) in its toolbar takes them away and **Show records** puts them back, opening closed doors to show them. The things are only in the interactive 3D view, never in the build steps, the printouts or the drawn views. The needs, their sizes and weights are in `src/needs.ts`; where each thing stands is worked out in `src/contents.ts`, the same for the drawings and the 3D view, and always the same for the same case. A link such as `/#for=records` opens the start screen on that need, and `/#for=records&w=1400&h=1500` on that size too.
 
@@ -101,10 +119,12 @@ Honest gaps a woodworker may hit today, roughly in order of how often:
 - **Time, level, shelf strength and the counts of what fits are estimates** from planning values (a book 28 mm wide, an LP 4.5 mm, a pair of shoes 230 mm), not from timed or loaded builds.
 - **A plan from the start screen can be larger than the room you gave** at the smallest sizes: a case is never lower than one level of the item, and narrow sliding doors need a minimum width. The start screen says when the plan was resized.
 - **Build mode progress stays on one device.** The phone code carries the plan, not the ticks.
-- **No drawers, overlay doors or face frames.** A plinth's ends are flush with the case sides: on a free-standing case some makers recess them too, which is not offered. Scribe strips against an uneven wall are not drawn. Fronts are inset hinged doors (Blum) or paired sliding doors (Hettich SlideLine 12); wall shelves use Element System Ina brackets only.
+- **No drawers, overlay doors or face frames.** A plinth's ends are flush with the case sides: on a free-standing case some makers recess them too, which is not offered. Fronts are inset hinged doors (Blum) or paired sliding doors (Hettich SlideLine 12); wall shelves use Element System Ina brackets only.
 - **Equal-width bays and full-height fronts only.** Bays can differ in shelf layout but not in width; a door always covers the whole height of its bay.
 - **Sloped ceilings come down toward the wall behind the furniture only.** A ceiling sloping across the width (along a gable wall) is not modelled.
-- **Cases wider than one sheet** (about 2.43 m) are offered at the sheet length; build longer runs as separate cases.
+- **Cases wider than one sheet** (about 2.43 m) are offered at the sheet length, unless the piece stands in a room set up in step 1: then it is made as cases side by side.
+- **One wall at a time.** A wardrobe round a corner (an L) is not planned, and walls are taken as square to one another; the strips at the walls take up what is not.
+- **Rules for gas, electricity and heating are not checked.** The plan keeps outlets, valves and meters in reach, but what may be covered is decided by your local rules and your supplier.
 - **The sheet layout is simple row packing**, good enough to count sheets but not an optimised nesting.
 - **No accounts.** Projects live in this browser; move one to another device or person with a share link or Export → Save project file.
 - **Not checked by a physical build.** Confirm hinge, track and bracket templates against the real fittings, and choose wall anchors for your wall.

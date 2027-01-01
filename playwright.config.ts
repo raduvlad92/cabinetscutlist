@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: 'tests',
   testMatch: '*.spec.ts',
   fullyParallel: true,
+  // The first step draws a lit room, which takes a software renderer (CI has no graphics card) a while.
+  timeout: 60_000,
   use: { baseURL: hostedUrl ?? localUrl, channel: 'chrome', trace: 'retain-on-failure' },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },

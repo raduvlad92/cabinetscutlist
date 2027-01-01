@@ -6,6 +6,8 @@ import { PlanView } from './PlanView'
 import { ina, openBox, pull } from './shapes'
 import { ceilingAt, ceilingProfile } from './ceiling'
 import { rove, tabStop } from './roving'
+import { RoomLines } from './roomLines'
+import type { RoomView } from './view3d/Viewport3D'
 
 export type View = 'assembly' | 'front' | 'side' | 'plan'
 export type Fronts = 'closed' | 'open' | 'hidden'
@@ -33,6 +35,8 @@ type Props = {
   interactive?: boolean
   /** What the case holds, shown in the interactive 3D view only. */
   items?: Item[]
+  /** Shows the finished piece standing in its room, in the interactive 3D view only. */
+  room?: RoomView
 }
 
 // three.js is loaded only when the interactive view is first shown.
@@ -54,6 +58,7 @@ function Live3D(props: Props) {
         outline={props.outline}
         fresh={props.fresh}
         items={props.items}
+        room={props.room}
         onUnavailable={() => setUnavailable(true)}
       />
     </Suspense>
@@ -134,6 +139,9 @@ function Elevation({
       (view !== 'side' || wall || p.bay === null || p.bay === bay || (p.role === 'Door' && fronts === 'open'))
   )
   const ghostSection = view === 'side' && !wall
+  // The side at the left of the case the section goes through: a run of cases has one for each.
+  const cutAt = d.bays[bay]?.x ?? 0
+  const leftSide = d.parts.filter(p => p.role === 'Side' && p.id.endsWith('F-L') && p.box.x <= cutAt).sort((a, b) => b.box.x - a.box.x)[0]
   const hw = d.hardware.filter(h => h.box && (hardwareVisible ? hardwareVisible.includes(h.id) || fittings.includes(h.id) : !h.assemblyOnly))
   const selectedPart = parts.find(p => p.id === selected)
   const stop = tabStop(
@@ -265,7 +273,7 @@ function Elevation({
     // Shaped panels (under a sloped ceiling) show their true outline in section.
     const outlinePts = side && part?.shape?.axis === 'x' ? part.shape.profile.map(([u, v]) => pt(0, v, u)).join(' ') : null
     if (ghostSection && (part?.role === 'Divider' || part?.role === 'Side')) {
-      if (part.id !== selected && part.id !== 'F-L') return null
+      if (part.id !== selected && part.id !== leftSide?.id) return null
       return (
         <g key={id} className={'drawing-part section-guide' + cl} {...attr}>
           {outlinePts ? (
@@ -430,7 +438,7 @@ function Elevation({
       )
     }
     // The case stops a gap short of the slope: its height at the back is the one the sides are cut to.
-    const slopedSide = sideRoom ? d.parts.find(p => p.id === 'F-L' && p.shape) : undefined
+    const slopedSide = sideRoom && leftSide?.shape ? leftSide : undefined
     if (slopedSide && parts.includes(slopedSide)) {
       const back = Math.max(...slopedSide.shape!.profile.map(([z]) => z))
       const backTop = Math.max(...slopedSide.shape!.profile.filter(([z]) => z > back - 1e-6).map(([, y]) => y))
@@ -493,8 +501,10 @@ function Elevation({
         </linearGradient>
       </defs>
       {!wall && <line x1={originX - 16} x2={originX + (side ? d.depth : d.width) * scale + 16} y1={oy} y2={oy} stroke="#b2c1db" strokeDasharray="5 4" />}
+      <RoomLines design={d} side={side} over={false} bay={bay} at={project} top={maxY} />
       {allItems.map(item => drawBox(item.b, item.id, item.kind, item.cl, item.part))}
       {doors.map(part => drawBox(move(part), part.id, 'front', classes(part), part))}
+      {!side && <RoomLines design={d} side={side} over bay={bay} at={project} top={maxY} />}
       {frameOutline && <polygon className="requested-outline" points={frameOutline.join(' ')} />}
       {wallOutline.map(p => (
         <polygon

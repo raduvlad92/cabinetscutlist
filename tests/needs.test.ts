@@ -31,10 +31,12 @@ test('a plan for a need can be built, measured and loaded at every size', () => 
             'shelves carry a full row: ' + where
           )
           assert.ok(d.levels >= 1, where)
+          plans++
           assert.equal(project.purpose, n.id)
+          // A wardrobe is laid out column by column, round its rails.
+          if (n.id === 'clothes') continue
           // One level is the floor of the case; every level above it stands on a shelf with a name.
           assert.equal(project.intent.shelves.length, d.levels / d.bays.length - 1, 'named shelves: ' + where)
-          plans++
         }
   assert.equal(plans, needs.length * 3 * 15 * 8)
 })

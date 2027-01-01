@@ -220,6 +220,42 @@ const SUPPLY: Record<ArtKey, () => ReactNode> = {
       <path className="shim a" d="M7 24 L40 12 L38 6 Z" transform="rotate(-4 24 16)" />
     </>
   ),
+  rail: () => (
+    <>
+      <path className="md" d="M4 31 L38 14 V20 L4 37 Z" />
+      <path className="m" d="M4 27 L38 10 L42 12 L8 29 Z" />
+      <path className="m" d="M8 29 L42 12 V18 L8 35 Z" />
+      <path className="m" d="M4 27 L8 29 V37 L4 35 Z" />
+      <path className="hi" d="M12 29.5 L38 16.5" />
+    </>
+  ),
+  'rail-end': () => (
+    <>
+      <path className="w" d="M6 4 H16 V44 H6 Z" />
+      <path className="grain" d="M9 7 V41 M13 9 V38" />
+      <path className="m" d="M16 10 H21 V38 H16 Z" />
+      <path className="m" d="M21 17 H34 Q36 17 36 19 V31 Q36 33 34 33 H21 V29 H31 V21 H21 Z" />
+      {holeAt(18.5, 13.5, 1.4, 1.6)}
+      {holeAt(18.5, 34.5, 1.4, 1.6)}
+    </>
+  ),
+  magnet: () => (
+    <>
+      <path className="pl" d="M6 20 H34 Q36 20 36 22 V34 Q36 36 34 36 H6 Q4 36 4 34 V22 Q4 20 6 20 Z" />
+      {holeAt(9, 28)}
+      {holeAt(31, 28)}
+      <path className="dk" d="M14 15 H26 V33 H14 Z" />
+      <path className="m" d="M14 12 H18 V15 H14 Z M22 12 H26 V15 H22 Z" />
+      <path className="md" d="M12 6 H44 V9 H12 Z" />
+    </>
+  ),
+  grille: () => (
+    <>
+      <path className="m" d="M4 15 H44 Q46 15 46 17 V31 Q46 33 44 33 H4 Q2 33 2 31 V17 Q2 15 4 15 Z" />
+      <path className="hole" d="M8 19 H11 V29 H8 Z M14 19 H17 V29 H14 Z M20 19 H23 V29 H20 Z M26 19 H29 V29 H26 Z M32 19 H35 V29 H32 Z M38 19 H41 V29 H38 Z" />
+      <path className="wave" d="M10 11 Q13 7 16 11 M22 11 Q25 7 28 11 M34 11 Q37 7 40 11" />
+    </>
+  ),
   bracket: () => (
     <>
       <path className="hatch" d="M8 4 V44 M8 8 l-4 4 M8 16 l-4 4 M8 24 l-4 4 M8 32 l-4 4 M8 40 l-4 4" />
@@ -263,6 +299,7 @@ export type ToolArt =
   | 'detector'
   | 'edging'
   | 'sanding'
+  | 'jigsaw'
 
 const bit = (body: ReactNode) => <g transform="translate(6 36) rotate(-30)">{body}</g>
 const TOOLS: Record<ToolArt, () => ReactNode> = {
@@ -396,6 +433,16 @@ const TOOLS: Record<ToolArt, () => ReactNode> = {
       <path className="ac" d="M10 34 H40 Q44 34 44 30 L38 20 Q36 17 32 17 H18 Q10 17 8 26 Z" />
       <path className="m" d="M8 34 H42 V37 H8 Z" />
       <path className="dk" d="M20 17 Q20 8 27 8 H33 Q36 8 36 11 V17 H31 V12 H27 Q25 12 25 17 Z" />
+    </>
+  ),
+  jigsaw: () => (
+    <>
+      <path className="w" d="M2 34 H46 V39 H2 Z" />
+      <path className="m" d="M8 30 H40 V34 H8 Z" />
+      <path className="m" d="M15 30 H18 V45 L16.5 47 L15 45 Z" />
+      <path className="ac" d="M10 22 H34 Q40 22 40 27 V30 H10 Z" />
+      <path className="ac" d="M10 22 Q10 12 18 11 H36 Q43 11 43 17 V24 H37 V18 H20 Q16 18 16 22 Z" />
+      <path className="dk" d="M22 9 H36 Q40 9 42 12 H20 Z" />
     </>
   ),
   sanding: () => (

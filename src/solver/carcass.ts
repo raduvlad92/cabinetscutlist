@@ -225,8 +225,6 @@ function appliedBack(build: Build, bays: number, bayWidth: number, tops: Top[]) 
 export const BASE_HEIGHT = { min: 50, max: 250 }
 /** Leg footprint and how far a leg stands in from the board edges around it, mm. */
 const LEG = { size: 40, inset: 5 }
-/** A plinth stops this far short of the case back, so a wall that is not flat at the floor does not push the case out. */
-const BACK_CLEAR = 13
 
 /**
  * What the case stands on. A plinth is a ladder frame of board strips: a front rail set back for toes, a back
@@ -236,6 +234,7 @@ const BACK_CLEAR = 13
  */
 function standing(build: Build): void {
   const { i, d, t, W, D, lift, clearW, bodyD, issue, add, hw, many } = build
+  const backClear = build.place.backClear
   const base = i.base
   if (base.kind === 'floor') return
   const name = base.kind === 'plinth' ? 'Plinth' : 'Legs'
@@ -248,7 +247,7 @@ function standing(build: Build): void {
       base.kind === 'plinth' ? 'Make the plinth between 50 and 250 mm tall.' : 'Cabinet legs come between 50 and 250 mm tall.'
     )
   // Room behind the front rail or kick board: cross rails need some length, legs their footprint front and back.
-  const room = base.kind === 'plinth' ? D - BACK_CLEAR - 2 * t - 50 : bodyD - t - 2 * (LEG.size + LEG.inset) - 10
+  const room = base.kind === 'plinth' ? D - backClear - 2 * t - 50 : bodyD - t - 2 * (LEG.size + LEG.inset) - 10
   if (setback < 0 || setback > room) {
     issue(
       name,
@@ -264,7 +263,7 @@ function standing(build: Build): void {
   const centres = lines.map(line => round(line.x + t / 2))
   const basePanel = d.parts.find(p => p.id === 'F-B')!
   if (base.kind === 'plinth') {
-    const back = round(D - BACK_CLEAR - t)
+    const back = round(D - backClear - t)
     const length = round(back - setback - t)
     const pilots =
       'at ' + fmt(round(lift / 3)) + ' and ' + fmt(round((2 * lift) / 3)) + ' mm up, centres ' + centres.map(fmt).join(', ') + ' mm from the left end'
