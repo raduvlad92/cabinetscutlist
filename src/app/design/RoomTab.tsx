@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, Copy, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Copy, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { KindIcon } from '../../art/kinds'
 import { CeilingControls } from '../../Controls'
@@ -192,7 +192,7 @@ function ThingCard({
   return (
     <section className="design-group thing-card" aria-label={name}>
       <button type="button" className="text-button" onClick={back}>
-        <ArrowLeft size={15} /> The room
+        <ArrowLeft size={15} /> Back to the room
       </button>
       <div className="thing-heading">
         <span className="thing-icon">
@@ -266,6 +266,9 @@ function ThingCard({
         />
       )}
       <div className="design-actions">
+        <button type="button" className="button primary" onClick={back}>
+          <Check size={15} /> Done
+        </button>
         <button
           type="button"
           className="button"

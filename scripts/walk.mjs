@@ -82,11 +82,9 @@ async function field(label) {
   return null
 }
 const state = async () => {
-  const dialog = await page
-    .locator('dialog[open]')
-    .last()
-    .getAttribute('aria-labelledby')
-    .catch(() => null)
+  // Asked for only when there is one: waiting for a dialog that is not there took six seconds of every step.
+  const open = page.locator('dialog[open]')
+  const dialog = (await open.count()) ? await open.last().getAttribute('aria-labelledby') : null
   const title = dialog
     ? await page
         .locator('#' + dialog)
