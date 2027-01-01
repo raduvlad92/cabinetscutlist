@@ -78,6 +78,9 @@ export function purchases(hardware: Hardware[], sheets: Sheet[]): Purchase[] {
     if (item.suppliedBy) row.supplied++
     rows.set(item.sku, row)
   }
+  const ends = rows.get('RAIL-END')
+  const screws = rows.get('BOARD-SCREW')
+  if (ends && screws) screws.rule = (screws.rule ?? '') + ' 3 per rail support.'
   const stock = new Map<string, Purchase>()
   for (const sheet of sheets) {
     const sku = 'STOCK-' + sheet.material + '-' + sheet.t
@@ -166,19 +169,34 @@ export function assembly(d: Design): Step[] {
       plates
     )
   }
+  // The tops and bases the tracks are screwed to, one pair to a case.
+  const tracked = d.parts.filter(p => (p.role === 'Top' || p.role === 'Base') && /\bTrack \d/.test(p.drilling)).map(p => p.id)
+  const sawn = d.parts.filter(p => p.cutouts?.length || p.role === 'Access panel')
+  if (sawn.length)
+    add(
+      'Cut the openings',
+      'Measure each thing on the wall again and mark it on the board: the figures here come from the room you drew. ' +
+        sawn.map(p => p.id + ': ' + (p.cut ?? '').replace(/\.$/, '').replace(/\. /g, '; ')).join('. ') +
+        '. Drill a 10 mm hole in each corner and saw from hole to hole. Sand the edges.',
+      []
+    )
   if (profiles.length) {
     add(
       'Fit the track profiles',
       d.runs.map(r => 'Run ' + r.id + ': cut two lower and two upper profiles to ' + fmt(r.length) + ' mm.').join(' ') +
         ' Screw the lower profiles to F-B and the upper profiles under F-T on the marked axes before the case is closed.',
-      ['F-T', 'F-B'],
+      tracked,
       profiles
     )
   }
+  const many = d.cases ? d.cases.map(c => c.id) : []
+  // With more than one case every step below is done for each of them.
+  const each = many.length ? 'Do this for each case: ' + many.slice(0, -1).join(', ') + ' and ' + many.at(-1) + '. ' : ''
   add(
-    'Assemble the case',
-    // Only a case with dividers is told to fix them.
-    'Screw the top and base between the full-height sides' +
+    'Assemble the case' + (many.length ? 's' : ''),
+    each +
+      // Only a case with dividers is told to fix them.
+      'Screw the top and base between the full-height sides' +
       (ids('Divider').length ? ', then fix the dividers through the top and base' : '') +
       '. Check the diagonals for square before tightening.',
     frame.filter(id => !steps.at(-1)?.visible.includes(id)),
@@ -201,14 +219,15 @@ export function assembly(d: Design): Step[] {
   const base = d.intent.base.kind
   const plinth = ids('Plinth')
   // Stood up from its back, the case sweeps its diagonal: tall ones need the ceiling checked first.
-  const side = d.parts.find(p => p.id === 'F-L')
-  const sweep = side ? Math.ceil(Math.hypot(side.a, d.depth)) : 0
+  const sides = d.parts.filter(p => p.role === 'Side').map(p => p.a)
+  const sweep = sides.length ? Math.ceil(Math.hypot(Math.max(...sides), d.depth)) : 0
   const tall = sweep > 2250 ? 'Corner to corner the case measures ' + fmt(sweep) + ' mm: that is the ceiling height it needs to stand up from its back. ' : ''
-  const legs = d.hardware.filter(h => h.sku === 'LEG' || (h.sku === 'BOARD-SCREW' && /^LEG-/.test(h.id)))
+  const legs = d.hardware.filter(h => h.sku === 'LEG' || (h.sku === 'BOARD-SCREW' && /^(.\.)?LEG-/.test(h.id)))
   if (base === 'plinth' && plinth.length)
     add(
-      'Build and level the plinth',
-      'Screw the cross rails between the front and back rails, two confirmats at each end, and check that the diagonals match. Set the plinth where the case will stand, back rail to the wall. Slide shims under the cross rails wherever the floor dips until the level reads true along both long rails, across every cross rail and corner to corner, then snap off the shim ends. Time spent here pays off: the case takes its shape from what it stands on, so a level, flat plinth stands it plumb and square and its doors hang true.',
+      many.length ? 'Build and level the plinths' : 'Build and level the plinth',
+      (many.length ? 'Every case has a plinth of its own; they stand in one line, all level with one another. ' : '') +
+        'Screw the cross rails between the front and back rails, two confirmats at each end, and check that the diagonals match. Set the plinth where the case will stand, back rail to the wall. Slide shims under the cross rails wherever the floor dips until the level reads true along both long rails, across every cross rail and corner to corner, then snap off the shim ends. Time spent here pays off: the case takes its shape from what it stands on, so a level, flat plinth stands it plumb and square and its doors hang true.',
       plinth,
       d.hardware.filter(h => h.sku !== 'BASE-SCREW' && h.partIds.some(id => role(id) === 'Plinth'))
     )
@@ -219,25 +238,75 @@ export function assembly(d: Design): Step[] {
       [],
       legs
     )
+  const onPlinth = base === 'plinth' && plinth.length > 0
+  const screwed = d.hardware.filter(h => h.sku === 'BASE-SCREW')
+  const joins = d.hardware.filter(h => h.sku === 'JOIN-SCREW' && h.partIds.every(id => role(id) === 'Side'))
+  if (joins.length)
+    add(
+      'Stand the cases side by side and join them',
+      'Start in the middle or at the straightest wall. ' +
+        tall +
+        (onPlinth
+          ? 'Lift the first case onto its plinth, flush with it at the back and sides, and screw down through the base panel into the front and back rails. Do the same with the next one beside it, and clamp the two together with their front edges flush. '
+          : 'Level the first case, stand the next one against it and clamp the two together with their front edges flush. ') +
+        'Drill through one side, just short of the face of the other, and screw them together near the top, the bottom and the middle, where a shelf or a hinge will hide the screws. Work along until all ' +
+        many.length +
+        ' stand in one line.',
+      [],
+      [...joins, ...(onPlinth ? screwed : [])]
+    )
   add(
-    'Secure the case to the wall',
-    tall +
-      (base === 'plinth' && plinth.length
-        ? 'Lift the case onto the plinth, flush with it at the back and sides, and screw down through the base panel into the front and back rails. Then fit'
-        : base === 'feet' && legs.length
-          ? 'Stand the case in place and turn the legs until it is level side to side and front to back, with the level on the base and on a side. Then fit'
-          : 'Stand the case in place. Where the floor is uneven, slide shims under the sides until it stands level and plumb; a case standing on a hump twists and its doors will not line up. Then fit') +
+    many.length ? 'Secure the cases to the wall' : 'Secure the case to the wall',
+    (joins.length ? '' : tall) +
+      (joins.length && base !== 'feet'
+        ? 'Check once more that the row stands level and plumb. Then fit'
+        : onPlinth
+          ? 'Lift the case onto the plinth, flush with it at the back and sides, and screw down through the base panel into the front and back rails. Then fit'
+          : base === 'feet' && legs.length
+            ? 'Stand the case in place and turn the legs until it is level side to side and front to back, with the level on the base and on a side. Then fit'
+            : 'Stand the case in place. Where the floor is uneven, slide shims under the sides until it stands level and plumb; a case standing on a hump twists and its doors will not line up. Then fit') +
       ' the restraint angles under the top at both sides and fix them into the wall with anchors that suit it.' +
       (!d.intent.back && d.intent.rules.brace === 'wall' ? ' Without a back or rails, these wall fixings brace the case: do not use it free-standing.' : ''),
     [],
-    d.hardware.filter(h => h.id.includes('-TIP') || h.sku === 'BASE-SCREW')
+    d.hardware.filter(h => h.id.includes('-TIP') || (h.sku === 'BASE-SCREW' && !(joins.length && onPlinth)))
   )
+  const strips = d.parts.filter(p => p.role === 'Filler')
+  if (strips.length)
+    add(
+      'Fit the strips and cover boards',
+      strips
+        .map(p =>
+          p.label === 'Cover board'
+            ? p.id + ': screw it to the corner angles between the cases, its face flush with the case fronts. It comes off again the same way.'
+            : p.id + ': hold it against the wall, run a pencil along the wall to copy its shape, and plane to the line. Screw it on from inside the case.'
+        )
+        .join(' '),
+      strips.map(p => p.id),
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Filler'))
+    )
   if (ids('Shelf').length)
     add(
       'Install the shelves',
       'Insert the pins at matching heights on both faces of each bay, or screw the corner angles for fixed shelves, then fit the boards and fasten fixed shelves through the angles.',
       ids('Shelf'),
       d.hardware.filter(h => h.partIds.some(id => role(id) === 'Shelf'))
+    )
+  const rails = d.hardware.filter(h => h.sku === 'RAIL')
+  if (rails.length)
+    add(
+      'Hang the clothes rails',
+      rails.map(h => h.id + ': ' + (h.note ?? '').toLowerCase().replace(/\.$/, '')).join('. ') +
+        '. Screw a holder to each side of the space at the marked height, three screws each, and check the pair with a level. Drop the rail in.',
+      [],
+      d.hardware.filter(h => /^(.\.)?RAIL/.test(h.id))
+    )
+  const panels = ids('Access panel')
+  if (panels.length)
+    add(
+      'Fit the lift-out panels',
+      'Screw the grilles over their openings. Fix the magnets to small blocks on the sides of the bay and their plates to the panel, so it clicks in and pulls out by hand. Take it out once to check you can reach everything behind it.',
+      panels,
+      d.hardware.filter(h => h.partIds.some(id => role(id) === 'Access panel'))
     )
   const doors = ids('Door')
   if (d.runs.length)

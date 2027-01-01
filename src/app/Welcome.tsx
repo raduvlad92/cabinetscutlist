@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Unit } from '../Controls'
 import { examples, type Example } from '../examples'
 import { fmt, parseLength, type Design, type Project, type Purpose, type Style } from '../model'
-import { capacityText, LIMITS, needFor, needs, planFor, type Need } from '../needs'
+import { capacityText, LIMITS, limitsFor, needFor, needs, planFor, TALLEST, type Need, type RoomAsk } from '../needs'
 import { presetsFor, type Preset } from '../presets'
 import { storageKey } from '../project'
 import { FilledFront } from './FilledFront'
@@ -60,6 +60,14 @@ function Pictogram({ id }: { id: Example['id'] }) {
           <path className="pull" d="M12 27v6M52 27v6" />
         </>
       )}
+      {id === 'fitted' && (
+        <>
+          <path className="wall" d="M4 2v43M60 2v43" />
+          <rect {...board} x="7" y="5" width="50" height="39" rx="1" />
+          <path className="seam" d="M19.5 7v35M32 5v39M44.5 7v35" />
+          <path className="pull" d="M17 22v6M22 22v6M42 22v6M47 22v6" />
+        </>
+      )}
       {id === 'loft' && (
         <>
           <path className="wall" d="M60 44V24L28 2" />
@@ -76,15 +84,22 @@ const FRONTS: [Style, string][] = [
   ['hinged', 'Hinged doors'],
   ['sliding', 'Sliding doors']
 ]
+/** What closes the space at either end: [which ends, label, left, right]. */
+const WALLS: [string, string, boolean, boolean][] = [
+  ['', 'None', false, false],
+  ['left', 'Left', true, false],
+  ['right', 'Right', false, true],
+  ['leftright', 'Both', true, true]
+]
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
 /** Plans already worked out, so the pictures on the start screen are drawn once however often it opens. */
 const plans = new Map<string, ReturnType<typeof planFor>>()
-function cachedPlan(need: Need, width: number, height: number, doors: Style) {
-  const key = [need.id, width, height, doors].join('/')
+function cachedPlan(need: Need, width: number, height: number, doors: Style, room?: RoomAsk) {
+  const key = [need.id, width, height, doors, room ? JSON.stringify(room) : ''].join('/')
   let plan = plans.get(key)
   if (!plan) {
-    plan = planFor(need, { width, height, doors })
+    plan = planFor(need, { width, height, doors, room })
     plans.set(key, plan)
   }
   return plan
@@ -100,7 +115,7 @@ export type Plan = {
 
 /** One ready-made design: the case full of what it holds, its name, size and how much fits. */
 function PresetCard({ need, preset, unit, chosen, choose }: { need: Need; preset: Preset; unit: Unit; chosen: boolean; choose: () => void }) {
-  const { design } = cachedPlan(need, preset.width, preset.height, preset.doors)
+  const { design } = cachedPlan(need, preset.width, preset.height, preset.doors, preset.room)
   const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm)
   const holds = capacityText(design, need)
   return (
@@ -126,17 +141,22 @@ function PresetCard({ need, preset, unit, chosen, choose }: { need: Need; preset
  */
 function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; create: (plan: Plan) => void; size?: { width: number; height: number } }) {
   const show = (mm: number) => fmt(unit === 'cm' ? mm / 10 : mm)
-  const [width, setWidth] = useState(show((asked ?? need.size).width))
-  const [height, setHeight] = useState(show((asked ?? need.size).height))
+  const ready = presetsFor(need.id)
+  const clothes = need.id === 'clothes'
+  // A wardrobe starts as the first ready-made one: wall to wall, with doors.
+  const first = clothes ? ready[0] : undefined
+  const limits = limitsFor(need)
+  const [width, setWidth] = useState(show((asked ?? first ?? need.size).width))
+  const [height, setHeight] = useState(show((asked ?? first ?? need.size).height))
   const [tall, setTall] = useState(show(need.item.height))
   const [deep, setDeep] = useState(show(need.item.depth))
-  const [doors, setDoors] = useState<Style>('none')
-  const ready = presetsFor(need.id)
+  const [doors, setDoors] = useState<Style>(first?.doors ?? 'none')
+  const [room, setRoom] = useState<RoomAsk | undefined>(first?.room)
   const read = (text: string, [low, high]: readonly [number, number]) => {
     const mm = parseLength(text, unit)
     return mm !== null && mm >= low && mm <= high ? mm : null
   }
-  const size = { width: read(width, LIMITS.width), height: read(height, LIMITS.height) }
+  const size = { width: read(width, limits.width), height: read(height, limits.height) }
   const item = need.id === 'custom' ? { height: read(tall, LIMITS.itemHeight), depth: read(deep, LIMITS.itemDepth) } : null
   const complete = size.width !== null && size.height !== null && (!item || (item.height !== null && item.depth !== null))
   // While a field is being typed the last plan that could be read stays on show.
@@ -148,9 +168,9 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
     last.current =
       itemHeight !== null && itemDepth !== null
         ? planFor(need, { width: size.width!, height: size.height!, doors, item: { height: itemHeight, depth: itemDepth } })
-        : cachedPlan(need, size.width!, size.height!, doors)
+        : cachedPlan(need, size.width!, size.height!, doors, room)
     return last.current
-  }, [need, complete, size.width, size.height, doors, itemHeight, itemDepth])
+  }, [need, complete, size.width, size.height, doors, room, itemHeight, itemDepth])
   const d = plan?.design
   const i = plan?.project.intent
   const holds = d ? capacityText(d, need) : ''
@@ -160,6 +180,11 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
     const wider = i.width - size.width!
     const taller = i.height - size.height!
     const made = show(i.width) + ' × ' + show(i.height) + ' ' + unit
+    if (clothes && taller < 0 && i.height >= TALLEST - 10)
+      return {
+        warn: false,
+        text: show(i.height) + ' ' + unit + ' tall is as high as boards from a standard sheet reach. It leaves ' + show(-taller) + ' ' + unit + ' above it.'
+      }
     if (wider > 0 || taller > 0) return { warn: true, text: 'Larger than the space you gave: ' + made + ' is the smallest case that can be built for this.' }
     if (taller === 0 && wider < 0 && wider >= -12)
       return { warn: false, text: show(-wider) + ' ' + unit + ' narrower than your space, so every board measures a whole millimetre.' }
@@ -178,12 +203,15 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
     </label>
   )
   // The ready-made design the sizes and doors match, if any: the plan is named after it.
-  const picked = ready.find(p => size.width === p.width && size.height === p.height && doors === p.doors)
+  const picked = ready.find(p => size.width === p.width && size.height === p.height && doors === p.doors && JSON.stringify(room) === JSON.stringify(p.room))
   const choose = (preset: Preset) => {
     setWidth(show(preset.width))
     setHeight(show(preset.height))
     setDoors(preset.doors)
+    setRoom(preset.room)
   }
+  const ends = (room?.left ? 'left' : '') + (room?.right ? 'right' : '')
+  const closed = (left: boolean, right: boolean) => setRoom(left || right || room?.things ? { ...room, left, right } : undefined)
   return (
     <div className="planner">
       {ready.length > 0 && (
@@ -213,12 +241,24 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
           <div className="sizer-fields">
             {item && field('Tallest item', tall, setTall, item.height !== null, LIMITS.itemHeight)}
             {item && field('Deepest item', deep, setDeep, item.depth !== null, LIMITS.itemDepth)}
-            {field('Width you have', width, setWidth, size.width !== null, LIMITS.width)}
-            {field('Height you have', height, setHeight, size.height !== null, LIMITS.height)}
+            {field('Width you have', width, setWidth, size.width !== null, limits.width)}
+            {field('Height you have', height, setHeight, size.height !== null, limits.height)}
+            {clothes && (
+              <div className="sizer-field">
+                <span id="sizer-walls">Walls beside it</span>
+                <div className="segmented" role="group" aria-labelledby="sizer-walls">
+                  {WALLS.map(([id, label, left, right]) => (
+                    <button type="button" key={id} aria-pressed={ends === id} onClick={() => closed(left, right)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="sizer-field">
               <span id="sizer-fronts">Doors</span>
               <div className="segmented" role="group" aria-labelledby="sizer-fronts">
-                {FRONTS.map(([style, label]) => (
+                {(clothes ? FRONTS.map(([style, label]) => [style, style === 'none' ? 'No doors' : label] as const) : FRONTS).map(([style, label]) => (
                   <button type="button" key={style} aria-pressed={doors === style} onClick={() => setDoors(style)}>
                     {label}
                   </button>
@@ -230,8 +270,8 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
           {d && i && complete && (
             <p className="sizer-result" aria-live="polite">
               <strong>
-                {plural(d.levels / Math.max(1, d.bays.length), 'level')}
-                {d.bays.length > 1 ? ' in each of ' + d.bays.length + ' bays' : ''}
+                {clothes ? plural(d.bays.length, 'column') : plural(d.levels / Math.max(1, d.bays.length), 'level')}
+                {!clothes && d.bays.length > 1 ? ' in each of ' + d.bays.length + ' bays' : ''}
                 {holds ? ', room for ' + holds : ''}
               </strong>
               <span>
@@ -263,7 +303,9 @@ function Sizer({ need, unit, create, size: asked }: { need: Need; unit: Unit; cr
           >
             Create this plan <ArrowRight size={15} />
           </button>
-          <p className="sizer-next">Next you get the drawing, every board to cut, the shopping list and the build steps.</p>
+          <p className="sizer-next">
+            Next you see it in your room, where you can add columns, radiators and outlets. Then come the cut list, the shopping list and the build steps.
+          </p>
         </div>
       </div>
     </div>
@@ -358,13 +400,13 @@ export function Welcome({ open, expand, collapse, choose, create, unit, ask }: P
             Design it here, then build it yourself
           </h2>
           <p>
-            Say what it will hold and how much space you have. Boardform draws the finished piece, lists every board to cut and everything to buy, then shows
-            you how to build it, one step at a time.
+            Say what it will hold and how much space you have. See the finished piece in your own room, built around its walls, columns, radiators and outlets.
+            Then get every board to cut, everything to buy, and how to build it, one step at a time.
           </p>
           <ol className="start-steps">
             <li>Choose what it will hold</li>
             <li>Pick a ready-made design</li>
-            <li>Make it fit your space</li>
+            <li>Fit it to your room</li>
             <li>Get the cut list, shopping list and build steps</li>
           </ol>
           <p className="welcome-free">Free, no sign-up. Your plan is kept in this browser.</p>

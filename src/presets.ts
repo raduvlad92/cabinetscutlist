@@ -1,4 +1,5 @@
 import type { Purpose, Style } from './model'
+import type { RoomAsk } from './needs'
 
 /**
  * Ready-made designs for each thing to store: the sizes people already know from shops and offices, so a
@@ -19,11 +20,36 @@ import type { Purpose, Style } from './model'
  * - Jars. A tall kitchen larder unit is 60 cm wide and about 180 to 200 cm tall; cellar racks are about
  *   1 m wide and 180 cm tall; a wall cupboard above a worktop is about 70 cm tall.
  *
+ * - Clothes. Wardrobes are 60 cm deep because a coat on a hanger is about 52 cm across; a door of 50 cm
+ *   makes the usual 1 m wide two-door case (IKEA Pax frames are 50, 75 and 100 cm wide, 58 cm deep and 201
+ *   or 236 cm tall). Between two walls the cases stop 20 mm short of each, and strips cut to the wall close the gap.
+ *
  * Every size stays inside the start screen's limits and divides into whole-millimetre boards (tested).
  */
-export type Preset = { id: string; name: string; detail: string; width: number; height: number; doors: Style }
+export type Preset = { id: string; name: string; detail: string; width: number; height: number; doors: Style; room?: RoomAsk }
 
+const walls = { left: true, right: true }
 export const presets: Partial<Record<Purpose, Preset[]>> = {
+  clothes: [
+    { id: 'fitted', name: 'Wall to wall', detail: 'Fills the space between two walls', width: 2400, height: 2400, doors: 'hinged', room: walls },
+    {
+      id: 'column',
+      name: 'Around a column',
+      detail: 'Goes round it, and an outlet stays usable inside',
+      width: 3000,
+      height: 2400,
+      doors: 'hinged',
+      room: {
+        ...walls,
+        things: [
+          { kind: 'column', on: 'back', at: 1000, y: 0, width: 350, height: 0, depth: 220, cover: true },
+          { kind: 'socket', on: 'back', at: 2400, y: 300, width: 80, height: 80, depth: 12, cover: true }
+        ]
+      }
+    },
+    { id: 'double', name: 'Two-door wardrobe', detail: 'One case that stands anywhere', width: 1000, height: 2000, doors: 'hinged' },
+    { id: 'sliding', name: 'Sliding doors', detail: 'For a narrow room: no door swings out', width: 2000, height: 2200, doors: 'sliding' }
+  ],
   books: [
     { id: 'bookcase', name: 'Bookcase', detail: 'A good first build', width: 800, height: 1800, doors: 'none' },
     { id: 'narrow', name: 'Narrow bookcase', detail: 'Beside a door or in an alcove', width: 400, height: 2020, doors: 'none' },

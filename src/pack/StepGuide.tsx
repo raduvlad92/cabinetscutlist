@@ -22,7 +22,8 @@ const SHORT: Record<string, string> = {
   'wall-bit': 'Wall drill bit',
   detector: 'Pipe detector',
   edging: 'Iron',
-  sanding: 'Sanding block'
+  sanding: 'Sanding block',
+  jigsaw: 'Jigsaw'
 }
 const CHECK_TEXT: Record<CheckKind, string> = {
   square: 'Measure corner to corner both ways. The same number twice means it is square.',

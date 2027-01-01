@@ -82,8 +82,9 @@ export function extrudeFaces(ring: P3[], offset: P3): P3[][] {
  * two draw groups: 0 for the broad faces and 1 for the narrow edges (no wider than `thickness`), so a
  * plywood panel can show grain on its faces and plies on its edges. Texture coordinates are in real
  * size: grain runs along the longer side of a face, and an edge maps its thickness to one tile.
+ * A solid with openings is not convex, so its faces come with the way each one looks (`outward`, in design coordinates).
  */
-export function solidGeometry(faces: P3[][], thickness: number, seed = 0): THREE.BufferGeometry {
+export function solidGeometry(faces: P3[][], thickness: number, seed = 0, outward?: P3[]): THREE.BufferGeometry {
   const all = faces.flat().map(toScene)
   const centre = all.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(Math.max(1, all.length))
   const groups: { positions: number[]; normals: number[]; uvs: number[] }[] = [
@@ -91,7 +92,7 @@ export function solidGeometry(faces: P3[][], thickness: number, seed = 0): THREE
     { positions: [], normals: [], uvs: [] }
   ]
   const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)]
-  for (const face of faces) {
+  for (const [n, face] of faces.entries()) {
     let pts = face.map(toScene)
     if (pts.length < 3) continue
     const normal = new THREE.Vector3()
@@ -104,7 +105,7 @@ export function solidGeometry(faces: P3[][], thickness: number, seed = 0): THREE
     if (normal.lengthSq() < 1e-9) continue
     normal.normalize()
     const middle = pts.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(pts.length)
-    if (normal.dot(middle.clone().sub(centre)) < 0) {
+    if (normal.dot(outward ? toScene(outward[n]) : middle.clone().sub(centre)) < 0) {
       pts = [...pts].reverse()
       normal.negate()
     }
@@ -120,7 +121,8 @@ export function solidGeometry(faces: P3[][], thickness: number, seed = 0): THREE
     const vs = pts.map(p => p.dot(v))
     const [uMin, vMin] = [Math.min(...us), Math.min(...vs)]
     const [uSize, vSize] = [Math.max(...us) - uMin, Math.max(...vs) - vMin]
-    const edge = Math.min(uSize, vSize) <= thickness * 1.6 + 0.5
+    const broad = outward && thickness > 0 && isBroad(face, outward[n], thickness, faces)
+    const edge = outward ? !broad : Math.min(uSize, vSize) <= thickness * 1.6 + 0.5
     // An edge runs its length along U and its thickness across one tile of V.
     const along = uSize >= vSize
     const uv = (n: number): [number, number] =>
@@ -148,6 +150,101 @@ export function solidGeometry(faces: P3[][], thickness: number, seed = 0): THREE
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
   return geometry
+}
+
+/** With openings in it a narrow cell of a broad face is still a broad face: it looks along the thin axis of the panel. */
+function isBroad(face: P3[], way: P3, thickness: number, faces: P3[][]) {
+  const axis = way.findIndex(n => n !== 0)
+  const at = face[0][axis]
+  return faces.some(other => other !== face && Math.abs(Math.abs(other[0][axis] - at) - thickness) < 0.01 && other.every(p => p[axis] === other[0][axis]))
+}
+
+/**
+ * A flat panel with rectangles sawn out of it: its broad faces as a grid of cells with the openings left out,
+ * and an edge wherever a cell meets an opening or the outside.
+ */
+export function cutPanel(b: Box, cutouts: Box[]): { faces: P3[][]; outward: P3[] } {
+  const lo: P3 = [b.x, b.y, b.z]
+  const size: P3 = [b.w, b.h, b.d]
+  const thin = size.indexOf(Math.min(...size))
+  const [u, v] = [0, 1, 2].filter(n => n !== thin)
+  const marks = (axis: number, at: (c: Box) => [number, number]) =>
+    [...new Set([lo[axis], lo[axis] + size[axis], ...cutouts.flatMap(at)].map(n => Math.min(lo[axis] + size[axis], Math.max(lo[axis], n))))].sort(
+      (p, q) => p - q
+    )
+  const span = (c: Box, axis: number): [number, number] => (axis === 0 ? [c.x, c.x + c.w] : axis === 1 ? [c.y, c.y + c.h] : [c.z, c.z + c.d])
+  const us = marks(u, c => span(c, u))
+  const vs = marks(v, c => span(c, v))
+  const solid = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= us.length - 1 || j >= vs.length - 1) return false
+    const [cu, cv] = [(us[i] + us[i + 1]) / 2, (vs[j] + vs[j + 1]) / 2]
+    return !cutouts.some(c => cu > span(c, u)[0] && cu < span(c, u)[1] && cv > span(c, v)[0] && cv < span(c, v)[1])
+  }
+  const at = (p: number, q: number, w: number): P3 => {
+    const out: P3 = [0, 0, 0]
+    out[u] = p
+    out[v] = q
+    out[thin] = w
+    return out
+  }
+  const way = (axis: number, sign: number): P3 => {
+    const out: P3 = [0, 0, 0]
+    out[axis] = sign
+    return out
+  }
+  const faces: P3[][] = []
+  const outward: P3[] = []
+  const [near, far] = [lo[thin], lo[thin] + size[thin]]
+  for (let i = 0; i < us.length - 1; i++)
+    for (let j = 0; j < vs.length - 1; j++) {
+      if (!solid(i, j)) continue
+      const [u0, u1, v0, v1] = [us[i], us[i + 1], vs[j], vs[j + 1]]
+      for (const [w, sign] of [
+        [near, -1],
+        [far, 1]
+      ]) {
+        faces.push([at(u0, v0, w), at(u1, v0, w), at(u1, v1, w), at(u0, v1, w)])
+        outward.push(way(thin, sign))
+      }
+      const side = (open: boolean, axis: number, sign: number, a: [number, number], c: [number, number]) => {
+        if (open) return
+        faces.push([at(a[0], a[1], near), at(c[0], c[1], near), at(c[0], c[1], far), at(a[0], a[1], far)])
+        outward.push(way(axis, sign))
+      }
+      side(solid(i - 1, j), u, -1, [u0, v0], [u0, v1])
+      side(solid(i + 1, j), u, 1, [u1, v0], [u1, v1])
+      side(solid(i, j - 1), v, -1, [u0, v0], [u1, v0])
+      side(solid(i, j + 1), v, 1, [u0, v1], [u1, v1])
+    }
+  return { faces, outward }
+}
+
+/** A shelf as a row of short pieces along its length, so it can be drawn bent. */
+export function beamFaces(b: Box, pieces: number): { faces: P3[][]; outward: P3[] } {
+  const faces: P3[][] = []
+  const outward: P3[] = []
+  const all = boxFaces(b)
+  const ways: P3[] = [
+    [0, 0, -1],
+    [0, 0, 1],
+    [0, 1, 0],
+    [0, -1, 0],
+    [1, 0, 0],
+    [-1, 0, 0]
+  ]
+  all.forEach((face, n) => {
+    if (n > 3) {
+      faces.push(face)
+      outward.push(ways[n])
+      return
+    }
+    for (let k = 0; k < pieces; k++) {
+      const [x0, x1] = [b.x + (b.w * k) / pieces, b.x + (b.w * (k + 1)) / pieces]
+      faces.push(face.map(([x, y, z]): P3 => [x === b.x ? x0 : x1, y, z]))
+      outward.push(ways[n])
+    }
+  })
+  return { faces, outward }
 }
 
 /** A flat polygon facing `toward`, for walls, ceilings and decals. */

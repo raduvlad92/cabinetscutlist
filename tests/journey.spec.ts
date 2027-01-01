@@ -13,6 +13,12 @@ const hide = (page: Page) => start(page).getByRole('button', { name: 'Hide the s
 const logo = (page: Page) => page.locator('.topbar').getByRole('link', { name: 'Boardform home' })
 const create = (page: Page) => start(page).getByRole('button', { name: /Create this plan/ })
 const result = (page: Page) => start(page).locator('.sizer-result strong')
+/** The second step: the cut list, the shopping and the build. */
+const cutList = (page: Page) =>
+  page
+    .getByRole('navigation', { name: 'Steps' })
+    .getByRole('button', { name: /Cut list/ })
+    .click()
 /** Script errors and anything the page asked for that did not arrive. */
 const faults = (page: Page) => {
   const found: string[] = []
@@ -43,6 +49,10 @@ test('say what it will hold: a record shelf sized to the room, with the records 
   await expect(bar(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByLabel('Project name')).toHaveValue('Record shelf')
   await expect(page.getByRole('status').filter({ hasText: /“Record shelf” is ready: .* 2 mm narrower than your space/ })).toBeVisible()
+  // First the finished piece in its room, with nothing about boards; then the workshop.
+  await expect(app(page).locator('.design-panel')).toContainText('Room for about 880 records')
+  await expect(app(page).locator('.overview')).toHaveCount(0)
+  await app(page).getByRole('button', { name: 'Next: cut list' }).click()
   await expect(app(page).locator('.overview')).toContainText('≈ 880 records')
   await expect(app(page).locator('.overview')).toContainText('3 levels')
   await expect(app(page).locator('.overview')).toContainText('In each of 3 bays')
@@ -93,16 +103,17 @@ test('ready-made designs: pick one, see it full, and come back to the start scre
   await expect(start(page)).toBeHidden()
   // The plan is named after the design, and its doors start open to show the shoes in the 3D view.
   await expect(page.getByLabel('Project name')).toHaveValue('Shoe cupboard')
-  const open = app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'open' })
-  await expect(open).toHaveAttribute('aria-pressed', 'true')
+  const close = app(page).getByRole('button', { name: 'Close doors' })
+  await expect(close).toBeVisible()
   // The button says what a click does.
   await app(page).getByRole('button', { name: 'Hide shoes' }).click()
   await expect(app(page).getByRole('button', { name: 'Show shoes' })).toBeVisible()
   // Behind closed doors the shoes would not show: showing them opens the doors again.
-  await app(page).getByRole('group', { name: 'Fronts' }).getByRole('button', { name: 'closed' }).click()
+  await close.click()
+  await expect(app(page).getByRole('button', { name: 'Open doors' })).toBeVisible()
   await app(page).getByRole('button', { name: 'Show shoes' }).click()
   await expect(app(page).getByRole('button', { name: 'Hide shoes' })).toBeVisible()
-  await expect(open).toHaveAttribute('aria-pressed', 'true')
+  await expect(close).toBeVisible()
   // Opened again, the start screen is as it was left, ready to change one's mind.
   await bar(page).click()
   await expect(start(page)).toBeVisible()
@@ -129,6 +140,7 @@ test('build mode: one step at a time, the place is kept, and the logo leads home
   await expect(result(page)).toHaveText('6 levels, room for about 160 books')
   expect(new URL(page.url()).hash).toBe('')
   await create(page).click()
+  await cutList(page)
   await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
   const build = page.getByRole('dialog')
   await expect(build.getByRole('heading', { name: 'Before you start' })).toBeVisible()
@@ -186,6 +198,7 @@ test('a plan passed to a phone opens there in build mode, still knowing what it 
     .click()
   await expect(result(page)).toHaveText('5 levels, room for 15 pairs')
   await create(page).click()
+  await cutList(page)
   await app(page).getByRole('button', { name: 'Start building', exact: true }).click()
   const build = page.getByRole('dialog')
   // A wide screen offers a code for the phone; a phone has no use for one.
@@ -209,6 +222,7 @@ test('a plan passed to a phone opens there in build mode, still knowing what it 
   await expect(opened.locator('.build-eyebrow')).toContainText('Shoe rack')
   expect(new URL(bench.url()).hash).toBe('')
   await opened.getByRole('button', { name: 'Back to the design' }).click()
+  await cutList(bench)
   await expect(bench.locator('.app .overview')).toContainText('15 pairs')
   await phone.close()
 })
@@ -219,6 +233,7 @@ test('smoke: every button on the start screen answers, and the logo always leads
   await expect(logo(page)).toBeVisible()
   // Each thing to store opens its sizes with a plan ready to create.
   for (const [name, counted] of [
+    ['Clothes', 'hangers'],
     ['Books', 'books'],
     ['Vinyl records', 'records'],
     ['Shoes', 'pairs'],
@@ -265,7 +280,8 @@ test('smoke: every button on the start screen answers, and the logo always leads
     ['Bookcase', 'Bookcase'],
     ['Cabinet', 'Cabinet'],
     ['Sliding doors', 'Sliding-door sideboard'],
-    ['Under a slope', 'Attic bookcase']
+    ['Under a slope', 'Attic bookcase'],
+    ['Fitted wardrobe', 'Fitted wardrobe']
   ]) {
     await start(page)
       .getByRole('group', { name: 'Or start from an example' })
@@ -280,6 +296,13 @@ test('smoke: every button on the start screen answers, and the logo always leads
   }
   await hide(page).click()
   await expect(start(page)).toBeHidden()
+  // Every tab of the design step opens, then the workshop.
+  for (const tab of ['Size', 'Room', 'Inside', 'Look', 'Strength']) {
+    const button = app(page).getByRole('group', { name: 'What to change' }).getByRole('button', { name: tab, exact: true })
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+  }
+  await cutList(page)
   // The drawing views and the export menu answer too.
   const views = app(page).getByRole('group', { name: 'Drawing view' })
   for (const view of ['Front', 'Side', 'Plan', '3D']) {
@@ -296,6 +319,49 @@ test('smoke: every button on the start screen answers, and the logo always leads
   for (const plans of ['Bookcase plans', 'Record shelf plans', 'Shoe rack plans', 'File shelf plans', 'Pantry shelf plans'])
     await expect(page.locator('.app-footer').getByRole('link', { name: plans, exact: true })).toHaveAttribute('href', /-plans\/$/)
   expect(await fitsWidth(page)).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('a wardrobe is fitted to the room: walls, a radiator left clear or covered, an outlet inside', async ({ page }) => {
+  const errors = faults(page)
+  await page.goto('/')
+  await start(page)
+    .getByRole('button', { name: /^Clothes/ })
+    .click()
+  await expect(result(page)).toContainText('hangers')
+  await create(page).click()
+  const panel = app(page).getByRole('complementary', { name: 'Design options' })
+  await panel.getByRole('button', { name: 'Room', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Both sides' })).toHaveAttribute('aria-pressed', 'true')
+  await panel.getByLabel('Length of the wall', { exact: true }).fill('3000')
+  // The wardrobe fills the wall, so it grows with it.
+  await panel.getByRole('button', { name: 'Size', exact: true }).click()
+  await expect(panel.getByRole('textbox', { name: 'Width', exact: true })).toHaveValue('3000')
+  await panel.getByRole('button', { name: 'Room', exact: true }).click()
+  await panel.getByRole('button', { name: 'Add a radiator' }).click()
+  const radiator = panel.getByRole('region', { name: 'Radiator' })
+  await expect(radiator.getByRole('button', { name: 'Leave it clear' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(radiator.getByText('Left clear: nothing is built in front of it.')).toBeVisible()
+  await radiator.getByRole('button', { name: /^Cover it/ }).click()
+  await expect(radiator.getByText(/lift out .* to reach it/)).toBeVisible()
+  await radiator.getByRole('button', { name: 'The room' }).click()
+  await panel.getByRole('button', { name: 'Add a power outlet' }).click()
+  await expect(panel.getByRole('region', { name: 'Power outlet' }).getByText(/the outlet comes through the back/)).toBeVisible()
+  expect(await fitsWidth(page)).toBe(true)
+  await panel.getByRole('button', { name: 'Next: cut list' }).click()
+  // The workshop knows about both: the panel to cut, and the openings.
+  await expect(app(page).getByRole('complementary', { name: 'Workshop lists' })).toContainText('Lift-out panel')
+  await app(page).getByRole('group', { name: 'Drawing view' }).getByRole('button', { name: 'Front', exact: true }).click()
+  await expect(app(page).locator('.drawing-stage .room-thing.hidden')).toHaveCount(2)
+  // A reload keeps the room and the step.
+  await page.reload()
+  await expect(app(page).locator('.overview')).toBeVisible()
+  await page
+    .getByRole('navigation', { name: 'Steps' })
+    .getByRole('button', { name: /Design/ })
+    .click()
+  await panel.getByRole('button', { name: 'Room', exact: true }).click()
+  await expect(panel.getByRole('list', { name: 'In the room' }).getByRole('listitem')).toHaveCount(2)
   expect(errors).toEqual([])
 })
 

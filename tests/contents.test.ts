@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { contents } from '../src/contents'
 import { examples } from '../src/examples'
-import { LIMITS, needFor, needs, planFor } from '../src/needs'
+import { limitsFor, needFor, needs, planFor } from '../src/needs'
 import { presets, presetsFor } from '../src/presets'
 
 const need = (id: string) => needFor(id)!
@@ -18,12 +18,13 @@ test('every ready-made design builds as it stands, inside the start screen limit
     }
     assert.ok(list.length >= 3 && list.length <= 4, n.id + ' offers 3 or 4 designs')
     // The first is the need's own starting size, so the start screen opens on a design that is listed.
-    assert.deepEqual([list[0].width, list[0].height, list[0].doors], [n.size.width, n.size.height, 'none'], n.id)
+    assert.deepEqual([list[0].width, list[0].height, list[0].doors], [n.size.width, n.size.height, n.id === 'clothes' ? 'hinged' : 'none'], n.id)
+    const limits = limitsFor(n)
     assert.equal(new Set(list.map(p => p.id)).size, list.length, n.id + ' ids are unique')
     for (const p of list) {
       const where: string = n.id + ' ' + p.id
-      assert.ok(p.width >= LIMITS.width[0] && p.width <= LIMITS.width[1], where + ' width')
-      assert.ok(p.height >= LIMITS.height[0] && p.height <= LIMITS.height[1], where + ' height')
+      assert.ok(p.width >= limits.width[0] && p.width <= limits.width[1], where + ' width')
+      assert.ok(p.height >= limits.height[0] && p.height <= limits.height[1], where + ' height')
       const { design: d, adjusted } = planFor(n, p)
       assert.deepEqual(d.issues, [], where)
       assert.equal(adjusted, false, where + ' needs no repair')
@@ -42,7 +43,7 @@ test('every ready-made design builds as it stands, inside the start screen limit
       if (levels !== null) assert.equal(d.levels / d.bays.length, levels, where + ': "' + p.detail + '"')
     }
   }
-  assert.deepEqual(Object.keys(presets).sort(), ['books', 'files', 'pantry', 'records', 'shoes'])
+  assert.deepEqual(Object.keys(presets).sort(), ['books', 'clothes', 'files', 'pantry', 'records', 'shoes'])
 })
 
 test('the things a case holds are the same every time, and stay inside their level', () => {

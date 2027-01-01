@@ -1,7 +1,8 @@
+import { needFor, wardrobe } from './needs'
 import { defaultIntent, defaultProject, round, type Ceiling, type Intent, type Project, type Shelf, type Style } from './model'
 
 /** A starting point offered on first open: a realistic project a home woodworker could build as it stands. */
-export type Example = { id: 'wall' | 'bookcase' | 'cabinet' | 'sliding' | 'loft'; title: string; detail: string; project: Project }
+export type Example = { id: 'wall' | 'bookcase' | 'cabinet' | 'sliding' | 'loft' | 'fitted'; title: string; detail: string; project: Project }
 
 const t = defaultIntent.material.thickness
 /** Shelves that leave equal openings between the base and the top. A case shelf's elevation is its top face. */
@@ -86,5 +87,28 @@ export const examples: Example[] = [
       evenShelves(1390, 2, () => false),
       loftCeiling
     )
+  },
+  {
+    id: 'fitted',
+    title: 'Fitted wardrobe',
+    detail: 'Around a column, over an outlet',
+    project: {
+      ...defaultProject,
+      name: 'Fitted wardrobe',
+      purpose: 'clothes',
+      intent: wardrobe(needFor('clothes')!, {
+        width: 3000,
+        height: 2400,
+        doors: 'hinged',
+        room: {
+          left: true,
+          right: true,
+          things: [
+            { kind: 'column', on: 'back', at: 1000, y: 0, width: 350, height: 0, depth: 220, cover: true },
+            { kind: 'socket', on: 'back', at: 2400, y: 300, width: 80, height: 80, depth: 12, cover: true }
+          ]
+        }
+      })
+    }
   }
 ]

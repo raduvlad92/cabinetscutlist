@@ -1,23 +1,31 @@
 import * as THREE from 'three'
 import { ceilingProfile, ceilingValid } from '../ceiling'
 import type { Item } from '../contents'
-import { fmt, type Box, type Design, type Hardware, type Part } from '../model'
+import { fmt, stretches, type Box, type Design, type Hardware, type Part } from '../model'
+import { type Bend, curve } from '../physics'
 import { ina, openBox, pull } from '../shapes'
-import { buildContents } from './contents3d'
-import { boxFaces, extrudeFaces, outlineGeometry, type P3, shapeFaces, sheetGeometry, solidGeometry, toScene } from './geometry'
+import { type Body, buildContents } from './contents3d'
+import { beamFaces, boxFaces, cutPanel, extrudeFaces, outlineGeometry, type P3, shapeFaces, sheetGeometry, solidGeometry, toScene } from './geometry'
 import type { Materials } from './materials'
+import { buildRoom, type RoomModel } from './room3d'
 
 export type Fronts = 'closed' | 'open' | 'hidden'
 /** A door leaf that can move: hinged leaves turn about their hinge line, sliding leaves travel along x. */
-export type Leaf = { id: string; group: THREE.Group; home: number; turn: number; travel: number }
+export type Leaf = { id: string; group: THREE.Group; home: number; turn: number; travel: number; width: number }
+/** A shelf or rail that can be shown bent: where its surface is when straight, and the sag curve along it. */
+export type Flex = { id: string; mesh: THREE.Mesh; flat: Float32Array; drop: (x: number) => number }
 /** A dimension between two points, drawn `offset` away from them. All in design coordinates. */
 export type Dimension = { a: P3; b: P3; offset: P3; label: string }
 export type Hotspot = { id: string; label: string; at: P3 }
 export type Model = {
   root: THREE.Group
-  /** Context that hides when the camera goes behind or above it. */
-  wall: THREE.Group
-  ceiling: THREE.Group
+  /** The furniture with everything in it, as one body that can lean over its front edge. */
+  body: THREE.Group
+  /** What hides once the camera goes behind it. */
+  hides: RoomModel['hides']
+  room: RoomModel | null
+  bodies: Body[]
+  flex: Flex[]
   leaves: Leaf[]
   pickable: THREE.Mesh[]
   bounds: THREE.Box3
@@ -27,7 +35,20 @@ export type Model = {
   wallZ: number
 }
 /** `items` are the things the case holds, drawn on its shelves behind the fronts. */
-export type ModelOptions = { fronts: Fronts; bay: number; selected?: string; fresh?: string[]; outline?: Design; items?: Item[] }
+export type ModelOptions = {
+  fronts: Fronts
+  bay: number
+  selected?: string
+  fresh?: string[]
+  outline?: Design
+  items?: Item[]
+  /** In its room, as it will look; otherwise on the grid of a working drawing. */
+  inRoom?: boolean
+  /** The thing on a wall that is picked. */
+  thing?: string
+  /** How far everything bends, to draw shelves that can sag and colour them by how hard they work. */
+  bends?: Bend[]
+}
 
 const hash = (text: string) => [...text].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 7) / 997
 
@@ -43,11 +64,16 @@ function shadows(object: THREE.Object3D) {
 }
 
 /** A plywood panel (or any solid) with its edge lines. */
-function solid(faces: P3[][], thickness: number, material: THREE.Material | THREE.Material[], lines: THREE.Material, seed = 0) {
-  const geometry = solidGeometry(faces, thickness, seed)
+function solid(faces: P3[][], thickness: number, material: THREE.Material | THREE.Material[], lines: THREE.Material | null, seed = 0, outward?: P3[]) {
+  const geometry = solidGeometry(faces, thickness, seed, outward)
   const mesh = new THREE.Mesh(geometry, material)
-  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), lines))
+  if (lines) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 20), lines))
   return mesh
+}
+/** The faces of a part as it is cut: a plain box, a shaped panel, or a panel with openings sawn in it. */
+function partFaces(part: Part): { faces: P3[][]; outward?: P3[] } {
+  if (part.shape) return { faces: shapeFaces(part.shape, part.box) }
+  return part.cutouts?.length ? cutPanel(part.box, part.cutouts) : { faces: boxFaces(part.box) }
 }
 
 /** The Element System Ina bracket: wall leg, arm under the board and the stiffening rib across the bend. */
@@ -163,8 +189,15 @@ function grid(at: (u: number, v: number) => P3, u: [number, number], v: [number,
  * The design as a three.js scene graph: panels with grain and plies, fittings, moving leaves, and the
  * room it stands in (floor grid, wall, and the ceiling when it slopes). Rebuilt whenever the design changes.
  */
-export function buildModel(d: Design, materials: Materials, { fronts, bay, selected, fresh = [], outline, items = [] }: ModelOptions): Model {
+export function buildModel(
+  d: Design,
+  materials: Materials,
+  { fronts, bay, selected, fresh = [], outline, items = [], inRoom = false, thing, bends = [] }: ModelOptions
+): Model {
   const root = new THREE.Group()
+  const body = new THREE.Group()
+  const flex: Flex[] = []
+  const edges = inRoom ? materials.softEdge : materials.panelEdge
   const furniture = new THREE.Group()
   const leaves: Leaf[] = []
   const pickable: THREE.Mesh[] = []
@@ -182,15 +215,31 @@ export function buildModel(d: Design, materials: Materials, { fronts, bay, selec
     const b = part.box
     hotspots.push({ id: part.id, label: part.id + ' ' + part.label, at: [b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2] })
   }
-  const woodFor = (part: Part) =>
-    part.id === selected ? materials.woodSelected : fresh.includes(part.id) ? materials.woodFresh : part.role === 'Back' ? materials.back : materials.wood
+  const woodFor = (part: Part) => {
+    if (part.id === selected) return materials.woodSelected
+    if (fresh.includes(part.id)) return materials.woodFresh
+    if (part.role === 'Back' || part.role === 'Access panel') return materials.back
+    // What is seen with the doors closed wears the colour of the fronts.
+    if (inRoom && (part.role === 'Door' || part.role === 'Filler' || (part.role === 'Plinth' && part.box.z < d.depth * 0.3))) return materials.front
+    return materials.wood
+  }
 
   for (const part of d.parts) {
     const b = part.box
     if (b.w <= 0 || b.h <= 0 || b.d <= 0) continue
     const door = d.doors.find(item => item.id === part.id)
     if (!door) {
-      const mesh = solid(part.shape ? shapeFaces(part.shape, b) : boxFaces(b), part.t, woodFor(part), materials.panelEdge, hash(part.id))
+      const bend = bends.find(item => item.id === part.id)
+      if (bend) {
+        const { faces, outward } = beamFaces(b, 28)
+        const mesh = solid(faces, part.t, materials.strain[bend.share > 1 ? 2 : bend.share > 0.7 ? 1 : 0], null, hash(part.id), outward)
+        dress(mesh, part)
+        furniture.add(mesh)
+        flex.push(flexOf(bend, mesh))
+        continue
+      }
+      const { faces, outward } = partFaces(part)
+      const mesh = solid(faces, part.t, woodFor(part), edges, hash(part.id), outward)
       dress(mesh, part)
       furniture.add(mesh)
       continue
@@ -200,7 +249,7 @@ export function buildModel(d: Design, materials: Materials, { fronts, bay, selec
     const origin = door.hand ? door.pivot : 0
     const group = new THREE.Group()
     group.position.x = origin
-    const mesh = solid(boxFaces({ ...b, x: b.x - origin }), part.t, woodFor(part), materials.panelEdge, hash(part.id))
+    const mesh = solid(boxFaces({ ...b, x: b.x - origin }), part.t, woodFor(part), edges, hash(part.id))
     dress(mesh, part)
     group.add(mesh, handle(d, part, origin, materials))
     furniture.add(group)
@@ -210,21 +259,37 @@ export function buildModel(d: Design, materials: Materials, { fronts, bay, selec
       group,
       home: origin,
       turn: door.hand ? (door.hand === 'left' ? -swing : swing) : 0,
-      travel: door.hand ? 0 : openBox(d, part, bay).x - b.x
+      travel: door.hand ? 0 : openBox(d, part, bay).x - b.x,
+      width: b.w
     })
   }
 
   for (const item of d.hardware) {
     const b = item.box
     if (!b || item.assemblyOnly || b.w <= 0 || b.h <= 0 || b.d <= 0) continue
-    furniture.add(fitting(item, b, materials))
+    const mesh = fitting(item, b, materials)
+    furniture.add(mesh)
+    if (item.sku === 'RAIL') {
+      const bend = bends.find(x => x.kind === 'rail' && Math.abs(x.x - b.x) < 30 && Math.abs(x.y - b.y - b.h / 2) < 30)
+      if (bend && mesh instanceof THREE.Mesh) flex.push(flexOf(bend, mesh))
+    }
   }
   shadows(furniture)
-  root.add(furniture)
+  body.add(furniture)
+  root.add(body)
 
   const bounds = new THREE.Box3().setFromObject(furniture)
   // The things on the shelves stay inside the case, so they are left out of the framing.
-  if (items.length) root.add(buildContents(items, materials))
+  const rails = d.bays.flatMap(at => (at.rails ?? []).map((rail, n) => ({ id: 'rail-' + at.id + '-' + n, x: at.x, width: at.width, y: rail.y })))
+  const held = items.length
+    ? buildContents(
+        items,
+        materials,
+        d.parts.filter(p => p.role === 'Shelf'),
+        rails
+      )
+    : null
+  if (held) body.add(held.group)
   if (bounds.isEmpty()) bounds.set(new THREE.Vector3(0, 0, -Math.max(1, d.depth)), new THREE.Vector3(Math.max(1, d.width), Math.max(1, d.height), 0))
 
   // What an option would replace: the requested outline, dashed.
@@ -247,13 +312,79 @@ export function buildModel(d: Design, materials: Materials, { fronts, bay, selec
     }
   }
 
+  const common = { root, body, leaves, pickable, bodies: held?.bodies ?? [], flex, dimensions: dimensions(d, selected), hotspots, wallZ }
+  if (inRoom) {
+    const room = buildRoom(d, materials, thing)
+    root.add(room.root)
+    return { ...common, room, hides: room.hides, bounds, labels: [] }
+  }
   const { wall, ceiling, floor, labels } = room(d, bounds, materials)
   root.add(floor, wall, ceiling)
-  return { root, wall, ceiling, leaves, pickable, bounds, dimensions: dimensions(d, selected), labels, hotspots, wallZ }
+  return { ...common, room: null, hides: [{ object: wall, behind: eye => eye.z <= 1 - wallZ }], bounds, labels }
+}
+
+/** A mesh with the curve it takes under its load. */
+function flexOf(bend: Bend, mesh: THREE.Mesh): Flex {
+  return {
+    id: bend.id,
+    mesh,
+    flat: Float32Array.from(mesh.geometry.getAttribute('position').array),
+    drop: x => {
+      const at = x - bend.x
+      const span = bend.spans.find(([a, b]) => at >= a && at <= b)
+      return span ? bend.sag * curve((at - span[0]) / (span[1] - span[0])) : 0
+    }
+  }
+}
+/** Bend a shelf or rail to `by` times its sag. */
+export function flexTo(f: Flex, by: number) {
+  const position = f.mesh.geometry.getAttribute('position') as THREE.BufferAttribute
+  const out = position.array as Float32Array
+  for (let n = 0; n < out.length; n += 3) out[n + 1] = f.flat[n + 1] - f.drop(f.flat[n] + f.mesh.position.x) * by
+  position.needsUpdate = true
 }
 
 function fitting(item: Hardware, b: Box, materials: Materials): THREE.Object3D {
   if (item.sku.startsWith('10928-')) return bracket(b, materials)
+  const middle = toScene([b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2])
+  if (item.sku === 'RAIL') {
+    // An oval tube on its edge, in short lengths so it can be drawn bent.
+    const geometry = new THREE.CylinderGeometry(0.5, 0.5, b.w, 20, 24)
+      .rotateZ(Math.PI / 2)
+      .scale(1, b.h, b.d)
+      .translate(middle.x, middle.y, middle.z)
+    return new THREE.Mesh(geometry, materials.chrome)
+  }
+  if (item.sku === 'RAIL-END') {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, b.w, 24), materials.chrome)
+    mesh.rotation.z = Math.PI / 2
+    mesh.scale.set(b.h, 1, b.d)
+    mesh.position.copy(middle)
+    return mesh
+  }
+  if (item.sku === 'LEG') {
+    const group = new THREE.Group()
+    const r = Math.min(b.w, b.d) * 0.24
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(r, r, b.h, 20), materials.plasticDark)
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.5, r * 1.7, 12, 24), materials.plasticDark)
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(b.w, 6, b.d), materials.plasticDark)
+    foot.position.y = 6 - b.h / 2
+    plate.position.y = b.h / 2 - 3
+    group.add(post, foot, plate)
+    group.position.copy(middle)
+    return group
+  }
+  if (item.sku === 'VENT-GRILLE') {
+    const group = new THREE.Group()
+    group.add(solid(boxFaces(b), 0, materials.plasticDark, null))
+    const slats = Math.max(2, Math.round(b.h / 14))
+    for (let n = 0; n < slats; n++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(b.w - 12, b.h / slats - 4, 3), materials.alu)
+      slat.position.copy(toScene([b.x + b.w / 2, b.y + (b.h * (n + 0.5)) / slats, b.z - 1.5]))
+      group.add(slat)
+    }
+    return group
+  }
   return solid(boxFaces(b), 0, item.sku === 'SL-PROFILE' ? materials.alu : materials.steel, materials.metalEdge)
 }
 
@@ -334,10 +465,10 @@ function dimensions(d: Design, selected?: string): Dimension[] {
     ]
   }
   const list: Dimension[] = [
-    { a: [0, 0, 0], b: [d.width, 0, 0], offset: [0, 0, -gap], label: fmt(d.width) + ' mm' },
+    ...stretches(d).map(s => ({ a: [s.x, 0, 0], b: [s.x + s.width, 0, 0], offset: [0, 0, -gap], label: fmt(s.width) + ' mm' }) as Dimension),
     { a: [d.width, 0, 0], b: [d.width, 0, d.depth], offset: [gap, 0, 0], label: fmt(d.depth) + ' mm' }
   ]
-  const side = d.parts.find(p => p.id === 'F-R' && p.shape)
+  const side = d.parts.filter(p => p.role === 'Side' && p.shape).at(-1)
   if (side) {
     const back = Math.max(...side.shape!.profile.map(([z]) => z))
     const backTop = Math.max(...side.shape!.profile.filter(([z]) => z > back - 1e-6).map(([, y]) => y))

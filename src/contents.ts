@@ -6,7 +6,9 @@ import { needFor } from './needs'
  * out level by level so a first-time visitor sees the end result, not just boards. The layout is a pure,
  * deterministic function of the design: the same case always gets the same books in the same colours.
  */
-export type ItemKind = 'book' | 'sleeve' | 'cover' | 'disc' | 'shoe' | 'file' | 'jar' | 'tin' | 'box'
+export type ItemKind = 'book' | 'sleeve' | 'cover' | 'disc' | 'shoe' | 'file' | 'jar' | 'tin' | 'box' | 'garment' | 'fold' | 'bag'
+/** What hangs on a rail, by `variant`. */
+export const GARMENTS = ['shirt', 'jacket', 'dress', 'coat', 'trousers'] as const
 export type Item = {
   kind: ItemKind
   /** Design coordinates: x from the case's left, y up from the floor, z from the front toward the wall. */
@@ -63,12 +65,31 @@ const BOXES = [
   { colour: '#7f9a7a', accent: '#455a42' }
 ]
 
+// Wool, denim, linen and cotton: a wardrobe of mostly quiet colours with a few that are not.
+const CLOTH = [
+  '#2f3b4c',
+  '#e9e4d8',
+  '#7c8a93',
+  '#3a3a3d',
+  '#b9a58a',
+  '#5b6b57',
+  '#a5524a',
+  '#d8c7ad',
+  '#4b6584',
+  '#8c7b6b',
+  '#c98f7a',
+  '#1f2a36',
+  '#f2efe8',
+  '#6d5a6e',
+  '#c4a24c'
+]
+
 /** Where the things on one level may go: across the bay, from the floor of the level, behind any fronts. */
 type Space = { x0: number; x1: number; y: number; height: number; z: number; depth: number }
 
 /** The things a design holds, level by level. Nothing for a wall shelf, an unknown purpose, or a level too low for them. */
 export function contents(d: Design, purpose: Purpose | undefined): Item[] {
-  const need = needFor(purpose)
+  const need = needFor(purpose ?? (d.bays.some(bay => bay.rails?.length) ? 'clothes' : undefined))
   if (!need || d.intent.form !== 'case' || !d.bays.length) return []
   const tall = d.intent.rules.itemHeight || need.item.height
   const deep = d.intent.rules.itemDepth || need.item.depth
@@ -76,14 +97,23 @@ export function contents(d: Design, purpose: Purpose | undefined): Item[] {
   // The front of each level: behind the leaves, and no further forward than the shelves.
   const doorsBack = d.parts.filter(p => p.role === 'Door').reduce((back, p) => Math.max(back, p.box.z + p.box.d), 0)
   // The top level of the first bay that is tall enough shows a record face out: the eye goes there first.
+  const clothes = need.id === 'clothes'
   const levels = d.bays.flatMap((bay, n) => bay.openings.map((o, k) => ({ bay, o, n, k })).filter(({ o }) => o.height + 0.5 >= tall && o.depth >= 40))
   const showcase = need.id === 'records' ? levels.filter(l => l.n === levels[0]?.n).at(-1) : undefined
   for (const { bay, o, n, k } of levels) {
-    const shelves = d.parts.filter(p => p.role === 'Shelf' && p.box.x < bay.x + bay.width - 1 && p.box.x + p.box.w > bay.x + 1).map(p => p.box.z)
+    const shelves = d.parts.filter(p => p.role === 'Shelf' && !clothes && p.box.x < bay.x + bay.width - 1 && p.box.x + p.box.w > bay.x + 1).map(p => p.box.z)
     const front = Math.max(doorsBack, shelves.length ? Math.min(...shelves) : 0)
     const space: Space = { x0: bay.x + 3, x1: bay.x + bay.width - 3, y: o.y, height: o.height - 4, z: front + 4, depth: Math.max(20, o.depth - 8) }
     const r = random(9973 * (n + 1) + 131 * (k + 1) + need.id.length * 7)
-    if (need.id === 'books') books(items, space, r, Math.min(tall, space.height), Math.min(deep, space.depth))
+    if (clothes)
+      wear(
+        items,
+        space,
+        r,
+        bay.rails?.find(rail => rail.y > o.y && rail.y < o.y + o.height),
+        k === bay.openings.length - 1
+      )
+    else if (need.id === 'books') books(items, space, r, Math.min(tall, space.height), Math.min(deep, space.depth))
     else if (need.id === 'records') records(items, space, r, Math.min(tall, space.height), Math.min(deep, space.depth), showcase?.o === o)
     else if (need.id === 'shoes') shoes(items, space, r, Math.min(deep, space.depth))
     else if (need.id === 'files') files(items, space, r, Math.min(tall, space.height), Math.min(deep, space.depth))
@@ -91,6 +121,80 @@ export function contents(d: Design, purpose: Purpose | undefined): Item[] {
     else boxes(items, space, r, Math.min(tall, space.height), Math.min(deep, space.depth))
   }
   return items
+}
+
+/** One level of a wardrobe: clothes along its rail with shoes below them where there is room, or folded piles, or boxes and bags on top. */
+function wear(items: Item[], s: Space, r: () => number, rail: { y: number; z: number; drop: number } | undefined, top: boolean) {
+  const width = s.x1 - s.x0
+  if (rail) {
+    const long = rail.drop > 1250
+    const hung: number[] = []
+    // Like goes with like on a rail: a run of one kind, then the next.
+    const order = long ? [3, 2, 3, 2, 4] : [0, 1, 0, 4, 0, 1]
+    const wide = [34, 56, 38, 72, 40]
+    const length = [760, 800, 1120, 1180, 640]
+    let x = s.x0 + 10 + r() * 14
+    const end = s.x1 - 14 - r() * width * 0.12
+    let n = 0
+    while (x < end) {
+      const variant = order[Math.floor((n / 5) % order.length)]
+      const w = wide[variant] * (0.85 + r() * 0.3)
+      if (x + w > end) break
+      const h = Math.min(rail.drop - 12, length[variant] * (0.92 + r() * 0.16))
+      const d = Math.min(s.depth - 8, variant === 4 ? 340 : 430 + r() * 50)
+      items.push({
+        kind: 'garment',
+        box: { x: r1(x), y: r1(rail.y - h), z: r1(Math.max(s.z, rail.z - d / 2)), w: r1(w), h: r1(h), d: r1(d) },
+        colour: pick(r, CLOTH),
+        accent: pick(r, ['#c9a46a', '#d9dce0', '#3a3a3d']),
+        variant
+      })
+      hung.push(h)
+      x += w + 6 + r() * 10
+      n++
+    }
+    const below = rail.drop - Math.max(0, ...hung)
+    if (below > 190) shoes(items, { ...s, height: below - 20 }, r, Math.min(300, s.depth))
+    return
+  }
+  if (s.height < 90) return
+  if (top && s.height < 420) {
+    // Over the top shelf: what is needed twice a year, in boxes, and a bag beside them.
+    const tall = Math.min(s.height - 20, 250)
+    const bag = width > 620 ? 300 : 0
+    boxes(items, { ...s, x1: s.x1 - bag }, r, tall, Math.min(s.depth, 420))
+    if (bag)
+      items.push({
+        kind: 'bag',
+        box: { x: r1(s.x1 - bag + 12), y: s.y, z: s.z, w: bag - 24, h: r1(Math.min(s.height - 10, 260)), d: r1(Math.min(s.depth, 240)) },
+        colour: pick(r, ['#7a5236', '#2f3b4c', '#3a3a3d', '#8c6a4f']),
+        accent: '#c9a46a',
+        variant: 0
+      })
+    return
+  }
+  const count = Math.max(1, Math.floor(width / 290))
+  const slot = width / count
+  for (let n = 0; n < count; n++) {
+    if (r() < 0.12) continue
+    const w = Math.min(250, slot - 24) * (0.92 + r() * 0.08)
+    const layers = 3 + Math.floor(r() * 4)
+    let y = s.y
+    const depth = Math.min(s.depth - 6, 300 + r() * 40)
+    for (let k = 0; k < layers; k++) {
+      const h = 26 + r() * 22
+      if (y + h > s.y + s.height * 0.86) break
+      const shift = (r() - 0.5) * 8
+      items.push({
+        kind: 'fold',
+        box: { x: r1(s.x0 + n * slot + (slot - w) / 2 + shift), y: r1(y), z: r1(s.z + r() * 6), w: r1(w), h: r1(h), d: r1(depth) },
+        colour: pick(r, CLOTH),
+        accent: '#000000',
+        variant: 0
+      })
+      y += h
+    }
+  }
 }
 
 /** A row of books standing upright, short of the end, the last one leaning on its neighbour; now and then a stack lying flat. */

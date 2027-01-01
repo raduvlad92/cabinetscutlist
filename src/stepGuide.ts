@@ -43,11 +43,14 @@ export function explodeFor(d: Design, index: number): Explode | undefined {
       // Parts sit just apart, as in a flat-pack leaflet: a fifth of the board's own size, at most 200 mm,
       // so the case still reads as one piece.
       const gap = clamp(0.2 * Math.max(p.box.w, p.box.h, p.box.d), 90, 200)
-      if (p.role === 'Side' && frame) offsets[id] = [p.box.x + p.box.w / 2 < W / 2 ? -gap : gap, 0, 0]
+      // In a run of cases each case comes apart about its own middle.
+      const home = d.cases?.find(c => p.box.x >= c.x - 1 && p.box.x + p.box.w <= c.x + c.width + 1)
+      const middle = home ? home.x + home.width / 2 : W / 2
+      if (p.role === 'Side' && frame) offsets[id] = [(p.box.x + p.box.w / 2 < middle ? -1 : 1) * (home && d.cases!.length > 1 ? Math.min(gap, 60) : gap), 0, 0]
       else if (p.role === 'Top' && frame) offsets[id] = [0, gap, 0]
       else if (p.role === 'Divider' && frame) offsets[id] = [0, 0, -gap]
       else if (p.role === 'Shelf') offsets[id] = [0, 0, -gap]
-      else if (p.role === 'Door') offsets[id] = [0, 0, -gap]
+      else if (p.role === 'Door' || p.role === 'Filler' || p.role === 'Access panel') offsets[id] = [0, 0, -gap]
       else if (p.role === 'Back' || p.role === 'Brace rail') {
         // Seen from behind, a little off the case so it visibly lands on the back edges.
         offsets[id] = [0, 0, clamp(0.08 * Math.max(p.box.w, p.box.h), 120, 160)]
@@ -97,6 +100,10 @@ export function stepTools(d: Design, index: number, tools: Tool[]): Tool[] {
   if (has('SL-PROFILE')) add('measure', 'hacksaw', 'driver')
   if (has('CASE-SCREW')) add('confirmat', 'driver', 'clamps')
   if (has('BACK-SCREW')) add('measure')
+  if (step.title === 'Cut the openings') add('measure', 'jigsaw', 'sanding')
+  if (has('JOIN-SCREW')) add('driver', 'clamps', 'level')
+  if (has('RAIL')) add('driver', 'level', 'measure')
+  if (has('MAGNET', 'VENT-GRILLE')) add('driver')
   if (has('SHIM', 'LEG')) add('level', 'driver')
   if (has('ANTI-TIP', 'WALL-UNKNOWN', 'WALL-TIMBER')) add('level', 'detector', 'wall-bit', 'driver')
   if (has('PLINTH-CLIP')) add('measure', 'sanding')
@@ -128,7 +135,7 @@ export function helperFor(d: Design, index: number): string | null {
     const long = parts(step.newParts).find(p => p.role === 'Shelf' && p.a >= 1200)
     return long ? 'The ' + fmt(long.a) + ' mm board is easier to set level with someone holding the other end.' : null
   }
-  if (/^Secure the case|^Fit the legs/.test(step.title) && big) return about + ' One person lifts, one guides it into place.'
+  if (/^Secure the case|^Fit the legs|^Stand the cases/.test(step.title) && big) return about + ' One person lifts, one guides it into place.'
   const sides = parts(step.newParts).filter(p => p.role === 'Side')
   if (sides.some(p => p.a >= 1500)) return 'The sides are ' + fmt(Math.max(...sides.map(p => p.a))) + ' mm long: someone holds them square while you screw.'
   const doors = parts(step.newParts).filter(p => p.role === 'Door')
@@ -158,6 +165,7 @@ export const STEP_WORDS: Word[] = [
   { term: 'lane', meaning: 'One of the two tracks side by side. Each sliding door runs in its own.' },
   { term: 'runner', meaning: 'The wheel fitting screwed under a sliding door.' },
   { term: 'cross rails', meaning: 'The short strips that join the front and back rails of the base frame.' },
+  { term: 'scribe', meaning: 'Copying the shape of an uneven wall or floor onto a board with a pencil, then cutting to the line so it fits tight.' },
   { term: 'leaves', meaning: 'The doors. A pair of doors is two leaves.' },
   { term: 'leaf', meaning: 'One door.' }
 ]

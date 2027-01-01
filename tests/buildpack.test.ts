@@ -167,7 +167,7 @@ test('time adds up from its phases, falls when the store cuts, and difficulty fo
   }
   assert.deepEqual(
     all.map(({ d }) => skill(d, 'self', cutPlan(d)).level),
-    [1, 2, 3, 3, 4]
+    [1, 2, 3, 3, 4, 4]
   )
   assert.deepEqual([20, 44, 55, 60, 89, 95, 330, 600].map(hours), ['15 min', '45 min', '1 h', '1 h', '1½ h', '1½ h', '5½ h', '10 h'])
   const pack = buildPack(example('wall'), 'self')

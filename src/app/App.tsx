@@ -31,8 +31,8 @@ import { Controls, type Unit } from '../Controls'
 import { Drawing, type Fronts, type View } from '../Drawing'
 import type { Example } from '../examples'
 import { contents } from '../contents'
-import { defaultProject, fmt, frameProject, type Design, type Intent, type Project, type Shelf, type Style } from '../model'
-import { capacityText, kindFor, LIMITS, needFor, needs } from '../needs'
+import { defaultProject, fmt, frameProject, type Design, type Intent, type Look, type Project, type Shelf, type Style } from '../model'
+import { capacityText, kindFor, limitsFor, needFor, needs } from '../needs'
 import { Outputs, PrintPlan, type OutputTab } from '../Outputs'
 import { BuildMode } from '../pack/BuildMode'
 import { BuildPack, PackCard } from '../pack/BuildPack'
@@ -44,7 +44,8 @@ import { Brand } from './Brand'
 import { insertShelf, shelfStep, snapShelf, wholeWidth } from './edit'
 import { ErrorBoundary } from './ErrorBoundary'
 import { ColumnsCard, ConversionPanel, conversionDiff, FramePrompt, Openings, plural, RepairPanel } from './panels'
-import { markTyping, useProject } from './useProject'
+import { markTyping, type Merge, useProject } from './useProject'
+import { DesignPhase } from './design/DesignPhase'
 import { firstVisit, markWelcomeSeen, type Plan, type StartAsk, Welcome } from './Welcome'
 
 const ControlsPane = memo(Controls)
@@ -52,6 +53,20 @@ const OutputsPane = memo(Outputs)
 
 /** A callback with a stable identity that always runs the latest version, so memoised children stay still. */
 const BUILD_OPEN = 'boardform-build-open'
+/** The work has two steps: what it looks like in its room, then how it is cut and built. */
+type Phase = 'design' | 'build'
+const PHASE = 'boardform-phase'
+const PHASES: { id: Phase; label: string; short: string }[] = [
+  { id: 'design', label: 'Design', short: 'Design' },
+  { id: 'build', label: 'Cut list and build', short: 'Cut list' }
+]
+const savedPhase = (): Phase => {
+  try {
+    return sessionStorage.getItem(PHASE) === 'build' ? 'build' : 'design'
+  } catch {
+    return 'design'
+  }
+}
 
 function useEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
   const latest = useRef(handler)
@@ -71,6 +86,7 @@ export function App() {
   const { project, commit, update, undo, redo, replace, canUndo, canRedo, saved, problem, dismissProblem } = useProject()
   const intent = project.intent
   const [unit, setUnit] = useState<Unit>('mm')
+  const [phase, setPhaseState] = useState<Phase>(savedPhase)
   const [view, setView] = useState<View>('assembly')
   const [fronts, setFronts] = useState<Fronts>('closed')
   const [tab, setTab] = useState<OutputTab>('cuts')
@@ -103,6 +119,16 @@ export function App() {
     } catch {
       /* private mode: build mode simply does not come back after a reload */
     }
+  })
+  /** Change step. The page starts at its top again, as a new page would. */
+  const setPhase = useEvent((next: Phase, scroll = true) => {
+    setPhaseState(next)
+    try {
+      sessionStorage.setItem(PHASE, next)
+    } catch {
+      /* private mode: a reload starts at the design again */
+    }
+    if (scroll && next !== phase) window.scrollTo({ top: 0 })
   })
   const [startAsk, setStartAsk] = useState<StartAsk>()
   const [prefs, setPrefs] = usePackPrefs()
@@ -171,12 +197,13 @@ export function App() {
   const outline = option ? result.requested : undefined
   const unitValue = (n: number) => fmt(unit === 'cm' ? n / 10 : n)
 
-  const change = useEvent((patch: Partial<Intent>) => {
-    update(patch)
+  const change = useEvent((patch: Partial<Intent>, merge?: Merge) => {
+    update(patch, merge)
     setOptionIndex(0)
     // "The plan is ready, 4 levels in each of 3 bays" stops being true at the first edit.
     setMessage(now => (now && now === ready.current ? '' : now))
   })
+  const setLook = useEvent((look: Look) => commit(p => ({ ...p, look })))
   const metadata = useEvent((patch: { name?: string; room?: string }) => commit(p => ({ ...p, ...patch })))
   const stepBack = useEvent(() => {
     undo()
@@ -261,6 +288,7 @@ export function App() {
     setView('assembly')
     setTab('cuts')
     setMessage(edited ? 'Started a new project from the “' + example.title + '” example. Undo brings back your previous one.' : '')
+    setPhase('design', false)
     foldStart()
     showStage()
   })
@@ -282,14 +310,18 @@ export function App() {
       '“' +
       plan.project.name +
       '” is ready: ' +
-      plural(plan.design.levels / Math.max(1, bays), 'level') +
-      (bays > 1 ? ' in each of ' + bays + ' bays' : '') +
+      (plan.need.id === 'clothes'
+        ? plural(bays, 'column')
+        : plural(plan.design.levels / Math.max(1, bays), 'level') + (bays > 1 ? ' in each of ' + bays + ' bays' : '')) +
       (plan.holds ? ', room for ' + plan.holds : '') +
       '. ' +
       (plan.note ? plan.note + ' ' : '') +
-      'Change any size and the shelves refit.' +
+      'Make it yours here, then go on to the cut list.' +
       (edited ? ' Undo brings back your previous project.' : '')
     setMessage(ready.current)
+    const said = ready.current
+    setTimeout(() => setMessage(now => (now === said ? '' : now)), 20000)
+    setPhase('design', false)
     foldStart()
     showStage()
   })
@@ -446,8 +478,9 @@ export function App() {
           const mm = Number(query.get(key))
           return Number.isInteger(mm) && mm >= low && mm <= high ? mm : null
         }
-        const width = side('w', LIMITS.width)
-        const height = side('h', LIMITS.height)
+        const limits = limitsFor(asked)
+        const width = side('w', limits.width)
+        const height = side('h', limits.height)
         setStartAsk({ need: asked.id, size: width && height ? { width, height } : undefined })
         home()
         return
@@ -501,8 +534,22 @@ export function App() {
   const caseDrawing = design.intent.form === 'case'
   const kindLabel = kindFor(result.requested.intent.form === intent.form ? result.requested.label : wall ? 'Wall shelves' : 'Open bookcase', need)
   const notice = message || problem
+  const conversionPanel = proposed && conversion && (
+    <ConversionPanel
+      conversion={conversion}
+      setConversion={next => {
+        setOptionIndex(0)
+        setConversion(next)
+      }}
+      diff={diff}
+      intent={intent}
+      design={design}
+      blocked={!!conditional || !!incomplete.length || !!design.issues.length}
+      apply={apply}
+    />
+  )
   return (
-    <div className="app">
+    <div className="app" data-phase={phase}>
       <header className="topbar">
         <Brand home={home} />
         <div className="project-title">
@@ -520,6 +567,15 @@ export function App() {
           {kindLabel.toLowerCase() !== project.name.trim().toLowerCase() && <span className="project-kind">{kindLabel}</span>}
           {project.room && <span className="project-room">{project.room}</span>}
         </div>
+        <nav className="phases" aria-label="Steps">
+          {PHASES.map((p, n) => (
+            <button type="button" key={p.id} aria-current={phase === p.id ? 'step' : undefined} onClick={() => setPhase(p.id)}>
+              <b>{n + 1}</b>
+              <span className="long">{p.label}</span>
+              <span className="short">{p.short}</span>
+            </button>
+          ))}
+        </nav>
         <div className="topbar-actions">
           <span className="saved" role="status">
             {saved ? <CloudCheck size={15} /> : <CloudOff size={15} />}
@@ -542,7 +598,13 @@ export function App() {
             </button>
           </div>
           <div className="export-wrap">
-            <button type="button" className="button primary export-button" aria-expanded={exportOpen} onClick={() => setExportOpen(!exportOpen)}>
+            <button
+              type="button"
+              className="button primary export-button"
+              aria-label="Export"
+              aria-expanded={exportOpen}
+              onClick={() => setExportOpen(!exportOpen)}
+            >
               <ArrowDownToLine size={16} />
               <span>Export</span>
               <ChevronDown size={14} />
@@ -605,219 +667,234 @@ export function App() {
         </div>
       )}
       <Welcome open={startOpen} expand={openExamples} collapse={foldStart} choose={start} create={create} unit={unit} ask={startAsk} />
-      <main className="workspace">
-        <ErrorBoundary label="The settings" resetKey={intent}>
-          <ControlsPane
-            intent={intent}
-            room={project.room}
-            update={change}
-            metadata={metadata}
-            updateShelf={updateShelf}
-            add={add}
-            remove={remove}
-            selected={selectedShelf}
-            select={select}
-            convert={convert}
-            openExamples={openExamples}
-            unit={unit}
-            missing={report}
-            design={design}
-            bay={activeBay}
-            setBay={setBay}
-            resolvedBays={result.requested.bayCount || 1}
-          />
-        </ErrorBoundary>
-        <div className="centre">
-          <section className="panel stage-panel" ref={stage} aria-label="Live drawing">
-            <div className="stage-toolbar">
-              <div className="segmented view-tabs" role="group" aria-label="Drawing view">
-                {VIEWS.map(({ id, label, icon: Icon }) => (
-                  <button type="button" key={id} onClick={() => setView(id)} aria-pressed={view === id}>
-                    <Icon size={14} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {need && caseDrawing && view === 'assembly' && (
-                <button
-                  type="button"
-                  className="contents-toggle"
-                  title={showItems ? 'Take the ' + itemWord + ' off the shelves in the drawing' : 'Put the ' + itemWord + ' on the shelves in the drawing'}
-                  onClick={() => {
-                    setShowItems(!showItems)
-                    // Behind closed doors the things would not show: the doors open to show them.
-                    if (!showItems && fronts === 'closed' && design.doors.length) setFronts('open')
-                  }}
-                >
-                  {/* The label says what a click does: a first-timer read "Show books" over shelves full of books as broken. */}
-                  {showItems ? <EyeOff size={14} /> : <Eye size={14} />}
-                  {showItems ? 'Hide ' : 'Show '}
-                  {itemWord}
-                </button>
-              )}
-              {caseDrawing && design.intent.doors !== 'none' && (
-                <div className="front-toolbar">
-                  <span id="fronts-label">Fronts</span>
-                  <div className="segmented" role="group" aria-labelledby="fronts-label">
-                    {(['closed', 'open', 'hidden'] as const).map(s => (
-                      <button type="button" key={s} onClick={() => setFronts(s)} aria-pressed={s === fronts}>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                  {design.bays.length > 1 && fronts !== 'hidden' && (
-                    <label className="drawing-bay">
-                      Access
-                      <select aria-label="Preview access to bay" value={drawingBay} onChange={e => setBay(Number(e.target.value))}>
-                        {design.bays.map(b => (
-                          <option key={b.id} value={b.id}>
-                            Bay {b.id + 1}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="drawing-stage" data-view={view}>
-              <span className="stage-label">{VIEW_NAMES[view]}</span>
-              {!current && <div className="stage-status">{status}</div>}
-              <ErrorBoundary label="The drawing" resetKey={design}>
-                <Drawing
-                  interactive
-                  design={design}
-                  view={view}
-                  fronts={fronts}
-                  selected={highlight}
-                  onSelect={select}
-                  outline={outline}
-                  bay={drawingBay}
-                  fresh={diff?.added}
-                  items={items}
-                  onMove={moveShelf}
-                />
-              </ErrorBoundary>
-              <span className="stage-scale">
-                <Ruler size={13} /> {view === 'assembly' ? 'Drag to turn, scroll to zoom' : unit === 'cm' ? 'Drawing dimensions in mm' : 'mm'}
-              </span>
-            </div>
-            <div className="drawing-caption">
-              <span>{chosenPart ? chosenPart.id + ' · ' + chosenPart.label : kindFor(design.label, need)}</span>
-              <span>
-                {chosenPart
-                  ? unitValue(chosenPart.a) + ' × ' + unitValue(chosenPart.b) + ' × ' + unitValue(chosenPart.t) + ' ' + unit
-                  : 'Select a board to inspect'}
-              </span>
-            </div>
-          </section>
-          <div className={'overview panel' + (counts.length > 3 ? ' four' : '')} role="group" aria-label="Part summary">
-            {counts.map(({ icon: Icon, value, label }) => (
-              <div key={label}>
-                <span className="overview-icon">
-                  <Icon size={17} />
-                </span>
-                <span>
-                  <strong>{value}</strong>
-                  <small>{label}</small>
-                </span>
-              </div>
-            ))}
-          </div>
-          <a href="#workshop" className="button mobile-list">
-            Cut list and shopping <ArrowDown size={16} />
-          </a>
-          {pack && <PackCard pack={pack} open={openPack} build={openBuild} />}
-          {incomplete.length > 0 && (
-            <div className="notice alert" role="status">
-              <CircleAlert size={17} />
-              <div>
-                <strong>Complete {incomplete.join(', ')}</strong>
-                <p>The preceding numeric result is displayed. Workshop exports are paused.</p>
-              </div>
-            </div>
-          )}
-          {whole && (
-            <div className="notice whole" role="status">
-              <Ruler size={17} />
-              <div>
-                <strong>Some boards measure a fraction of a millimetre</strong>
-                <p>
-                  {fmt(whole.odd)} mm is hard to mark and cut. At {fmt(whole.width)} mm wide, {fmt(intent.width - whole.width)} mm less, every board is a whole
-                  number.
-                </p>
-                <button type="button" className="button" onClick={() => change({ width: whole.width })}>
-                  Make it {fmt(whole.width)} mm wide
-                </button>
-              </div>
-            </div>
-          )}
-          {proposed && conversion && (
-            <ConversionPanel
-              conversion={conversion}
-              setConversion={next => {
-                setOptionIndex(0)
-                setConversion(next)
-              }}
-              diff={diff}
+      {phase === 'design' ? (
+        <DesignPhase
+          project={project}
+          result={result}
+          change={change}
+          setLook={setLook}
+          need={need}
+          holds={holds}
+          unit={unit}
+          missing={report}
+          fronts={fronts}
+          setFronts={setFronts}
+          showItems={showItems}
+          setShowItems={setShowItems}
+          itemWord={itemWord}
+          bay={activeBay}
+          setBay={setBay}
+          convert={convert}
+          next={() => setPhase('build')}
+          ask={conversionPanel}
+        />
+      ) : (
+        <main className="workspace">
+          <ErrorBoundary label="The settings" resetKey={intent}>
+            <ControlsPane
               intent={intent}
+              room={project.room}
+              update={change}
+              metadata={metadata}
+              updateShelf={updateShelf}
+              add={add}
+              remove={remove}
+              selected={selectedShelf}
+              select={select}
+              convert={convert}
+              openExamples={openExamples}
+              unit={unit}
+              missing={report}
               design={design}
-              blocked={!!conditional || !!incomplete.length || !!design.issues.length}
-              apply={apply}
+              bay={activeBay}
+              setBay={setBay}
+              resolvedBays={result.requested.bayCount || 1}
             />
-          )}
-          {columns && (
-            <ColumnsCard
-              columns={columns}
-              doors={intent.doors}
-              choose={bays => change({ bays, bayMode: 'set', scope: intent.scope === 'all' || intent.scope < bays ? intent.scope : 'all' })}
-            />
-          )}
-          {!proposed && wall && intent.shelves.length >= 2 && <FramePrompt convert={convert} />}
-          <div aria-live="polite">
-            {result.requested.issues.length > 0 && (
-              <RepairPanel
-                result={result}
-                option={option}
-                kind={kind}
-                index={optionIndex}
-                setIndex={setOptionIndex}
-                canApply={!conditional && !proposed && !incomplete.length}
-                apply={apply}
+          </ErrorBoundary>
+          <div className="centre">
+            <section className="panel stage-panel" ref={stage} aria-label="Live drawing">
+              <div className="stage-toolbar">
+                <div className="segmented view-tabs" role="group" aria-label="Drawing view">
+                  {VIEWS.map(({ id, label, icon: Icon }) => (
+                    <button type="button" key={id} onClick={() => setView(id)} aria-pressed={view === id}>
+                      <Icon size={14} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {need && caseDrawing && view === 'assembly' && (
+                  <button
+                    type="button"
+                    className="contents-toggle"
+                    title={showItems ? 'Take the ' + itemWord + ' off the shelves in the drawing' : 'Put the ' + itemWord + ' on the shelves in the drawing'}
+                    onClick={() => {
+                      setShowItems(!showItems)
+                      // Behind closed doors the things would not show: the doors open to show them.
+                      if (!showItems && fronts === 'closed' && design.doors.length) setFronts('open')
+                    }}
+                  >
+                    {/* The label says what a click does: a first-timer read "Show books" over shelves full of books as broken. */}
+                    {showItems ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {showItems ? 'Hide ' : 'Show '}
+                    {itemWord}
+                  </button>
+                )}
+                {caseDrawing && design.intent.doors !== 'none' && (
+                  <div className="front-toolbar">
+                    <span id="fronts-label">Fronts</span>
+                    <div className="segmented" role="group" aria-labelledby="fronts-label">
+                      {(['closed', 'open', 'hidden'] as const).map(s => (
+                        <button type="button" key={s} onClick={() => setFronts(s)} aria-pressed={s === fronts}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                    {design.bays.length > 1 && fronts !== 'hidden' && (
+                      <label className="drawing-bay">
+                        Access
+                        <select aria-label="Preview access to bay" value={drawingBay} onChange={e => setBay(Number(e.target.value))}>
+                          {design.bays.map(b => (
+                            <option key={b.id} value={b.id}>
+                              Bay {b.id + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="drawing-stage" data-view={view}>
+                <span className="stage-label">{VIEW_NAMES[view]}</span>
+                {!current && <div className="stage-status">{status}</div>}
+                <ErrorBoundary label="The drawing" resetKey={design}>
+                  <Drawing
+                    interactive
+                    design={design}
+                    view={view}
+                    fronts={fronts}
+                    selected={highlight}
+                    onSelect={select}
+                    outline={outline}
+                    bay={drawingBay}
+                    fresh={diff?.added}
+                    items={items}
+                    onMove={moveShelf}
+                  />
+                </ErrorBoundary>
+                <span className="stage-scale">
+                  <Ruler size={13} /> {view === 'assembly' ? 'Drag to turn, scroll to zoom' : unit === 'cm' ? 'Drawing dimensions in mm' : 'mm'}
+                </span>
+              </div>
+              <div className="drawing-caption">
+                <span>{chosenPart ? chosenPart.id + ' · ' + chosenPart.label : kindFor(design.label, need)}</span>
+                <span>
+                  {chosenPart
+                    ? unitValue(chosenPart.a) + ' × ' + unitValue(chosenPart.b) + ' × ' + unitValue(chosenPart.t) + ' ' + unit
+                    : 'Select a board to inspect'}
+                </span>
+              </div>
+            </section>
+            <div className={'overview panel' + (counts.length > 3 ? ' four' : '')} role="group" aria-label="Part summary">
+              {counts.map(({ icon: Icon, value, label }) => (
+                <div key={label}>
+                  <span className="overview-icon">
+                    <Icon size={17} />
+                  </span>
+                  <span>
+                    <strong>{value}</strong>
+                    <small>{label}</small>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <nav className="mobile-list" aria-label="On this page">
+              <a href="#workshop" className="button">
+                Cut list <ArrowDown size={16} />
+              </a>
+              <a href="#settings" className="button">
+                Settings <ArrowDown size={16} />
+              </a>
+            </nav>
+            {pack && <PackCard pack={pack} open={openPack} build={openBuild} />}
+            {incomplete.length > 0 && (
+              <div className="notice alert" role="status">
+                <CircleAlert size={17} />
+                <div>
+                  <strong>Complete {incomplete.join(', ')}</strong>
+                  <p>The preceding numeric result is displayed. Workshop exports are paused.</p>
+                </div>
+              </div>
+            )}
+            {whole && (
+              <div className="notice whole" role="status">
+                <Ruler size={17} />
+                <div>
+                  <strong>Some boards measure a fraction of a millimetre</strong>
+                  <p>
+                    {fmt(whole.odd)} mm is hard to mark and cut. At {fmt(whole.width)} mm wide, {fmt(intent.width - whole.width)} mm less, every board is a
+                    whole number.
+                  </p>
+                  <button type="button" className="button" onClick={() => change({ width: whole.width })}>
+                    Make it {fmt(whole.width)} mm wide
+                  </button>
+                </div>
+              </div>
+            )}
+            {conversionPanel}
+            {columns && (
+              <ColumnsCard
+                columns={columns}
+                doors={intent.doors}
+                choose={bays => change({ bays, bayMode: 'set', scope: intent.scope === 'all' || intent.scope < bays ? intent.scope : 'all' })}
               />
             )}
+            {!proposed && wall && intent.shelves.length >= 2 && <FramePrompt convert={convert} />}
+            <div aria-live="polite">
+              {result.requested.issues.length > 0 && (
+                <RepairPanel
+                  result={result}
+                  option={option}
+                  kind={kind}
+                  index={optionIndex}
+                  setIndex={setOptionIndex}
+                  canApply={!conditional && !proposed && !incomplete.length}
+                  apply={apply}
+                />
+              )}
+            </div>
+            {caseDrawing && design.bays.length > 0 && <Openings design={design} />}
+            {!design.issues.length && design.notes.length > 0 && (
+              <ul className="drawing-notes">
+                {design.notes.map(note => (
+                  <li key={note}>
+                    <Check size={14} />
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          {caseDrawing && design.bays.length > 0 && <Openings design={design} />}
-          {!design.issues.length && design.notes.length > 0 && (
-            <ul className="drawing-notes">
-              {design.notes.map(note => (
-                <li key={note}>
-                  <Check size={14} />
-                  {note}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <ErrorBoundary label="The workshop lists" resetKey={design}>
-          <OutputsPane
-            design={design}
-            status={status}
-            current={current}
-            enabled={enabled}
-            selected={selection}
-            select={select}
-            name={project.name}
-            tab={tab}
-            setTab={setTab}
-            unit={unit}
-            print={print}
-            openPack={pack ? openPack : undefined}
-            openBuild={pack ? openBuild : undefined}
-            pack={pack}
-          />
-        </ErrorBoundary>
-      </main>
+          <ErrorBoundary label="The workshop lists" resetKey={design}>
+            <OutputsPane
+              design={design}
+              status={status}
+              current={current}
+              enabled={enabled}
+              selected={selection}
+              select={select}
+              name={project.name}
+              tab={tab}
+              setTab={setTab}
+              unit={unit}
+              print={print}
+              openPack={pack ? openPack : undefined}
+              openBuild={pack ? openBuild : undefined}
+              pack={pack}
+            />
+          </ErrorBoundary>
+        </main>
+      )}
       <footer className="app-footer">
         <span>Boardform</span>
         <span>

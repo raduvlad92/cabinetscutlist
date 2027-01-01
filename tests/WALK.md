@@ -24,6 +24,7 @@ fill Width you have = 1400
 click Create this plan
 see Room for
 shot plan-created
+click Next: cut list
 click Start building
 click Done, next
 click Boardform home
@@ -39,14 +40,15 @@ list
 
 Act as someone who has never built furniture and has never seen this site. Do each trip at desktop size and at phone size.
 
-1. **Home screen.** Is it clear in five seconds what the site does and what to press first? Is the Boardform logo on screen? `list` the page and click every button on the start screen: the six things to store, the three kinds of fronts, the five examples.
-2. **A plan for a real need.** For example: a record shelf for a space 1400 mm wide and 1500 mm tall. Does the result say how many records fit? Does the plan open? Is "Room for" shown under the drawing?
-3. **Build pack.** Open it. Is there a time, a level, tools, shelf strength, cuts and a cost section? Click the logo: are you back on the start screen with no page stuck open?
-4. **Build mode.** Start building, tick two steps, `reload`, start building again: is your place kept? Click the logo: are you home?
-5. **Plan pages.** Open `/bookcase-plans/` and `/record-shelf-plans/`. Is there a drawing, a cut list and a button into the planner? Click one of the other sizes: does the planner open at that size? Go back to the page and click the logo: are you in the planner's home?
-6. **A wrong address.** Open `/no-such-page`. Is there a way home? Does the logo take you there?
-7. **Try to break it.** Sizes of 0, 99999 and letters; an empty field; Undo and Redo; the Export menu; the mm/cm switch; pressing Escape in a full-screen page.
-8. **The editor's words.** Make a plan, then `list` the Configure panel: sizes, Structure, Shelves, the fold-out for one bay, Doors with each style, and Build settings with every part open. Write down each label a first-timer would not understand and whether a plain line next to it explains it. Does the counter beside Shelves agree with the summary under the drawing? Type a width back to a round number (1400): are you offered a width where every board is a whole millimetre?
+1. **Home screen.** Is it clear in five seconds what the site does and what to press first? Is the Boardform logo on screen? `list` the page and click every button on the start screen: the seven things to store, the three kinds of fronts, the six examples.
+2. **A plan for a real need.** For example: a record shelf for a space 1400 mm wide and 1500 mm tall. Does the result say how many records fit? Does the plan open in step 1, Design, as a picture of a room? Is "Room for" shown beside "Next: cut list", and under the drawing in step 2?
+3. **A wardrobe in your own room.** Pick Clothes, "Around a column", and create it. In step 1 open **Room**: add a radiator and a power outlet, and for each try both answers to "What should the furniture do?". Does the card say what will be built? Add a window or a room door where the wardrobe stands: does the red card offer buttons that solve it? Open the doors: do you see the clothes and the openings? Try the tabs Size, Inside, Look and Strength (pull it over). Then "Next: cut list": are the lift-out panel and the openings in the cut list and the build steps?
+4. **Build pack.** Open it. Is there a time, a level, tools, shelf strength, cuts and a cost section? Click the logo: are you back on the start screen with no page stuck open?
+5. **Build mode.** Start building, tick two steps, `reload`, start building again: is your place kept? Click the logo: are you home?
+6. **Plan pages.** Open `/bookcase-plans/` and `/record-shelf-plans/`. Is there a drawing, a cut list and a button into the planner? Click one of the other sizes: does the planner open at that size? Go back to the page and click the logo: are you in the planner's home?
+7. **A wrong address.** Open `/no-such-page`. Is there a way home? Does the logo take you there?
+8. **Try to break it.** Sizes of 0, 99999 and letters; an empty field; Undo and Redo; the Export menu; the mm/cm switch; pressing Escape in a full-screen page.
+9. **The editor's words.** Make a plan, go to step 2, Cut list and build, then `list` the Configure panel: sizes, Structure, Shelves, the fold-out for one bay, Doors with each style, and Build settings with every part open. Write down each label a first-timer would not understand and whether a plain line next to it explains it. Does the counter beside Shelves agree with the summary under the drawing? Type a width back to a round number (1400): are you offered a width where every board is a whole millimetre?
 
 ## What to report
 

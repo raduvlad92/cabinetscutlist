@@ -1,9 +1,8 @@
 import { Box, ChevronDown, Copy, LayoutTemplate, LockKeyhole, Plus, Settings2, Trash2, UnlockKeyhole, X } from 'lucide-react'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import {
   defaultIntent,
   fmt,
-  parseLength,
   round,
   SETBACK,
   type Base,
@@ -20,132 +19,10 @@ import { ceilingAt, ceilingProfile, ceilingValid } from './ceiling'
 import { ceilingFill } from './solver'
 import { spaceEvenly, standOn } from './app/edit'
 import { markTyping } from './app/useProject'
+import { FieldGrid, type FieldProps, NumberField, type Reporter, Select, Toggle, type Unit } from './fields'
 import { references, recipe } from './catalogue'
 
-export type Unit = 'mm' | 'cm'
-type Reporter = (id: string, label: string | null) => void
-type FieldProps = {
-  label: string
-  value: number
-  onChange: (value: number) => void
-  missing: Reporter
-  unit?: Unit | 'kg' | 'kg/m³' | '°' | ''
-  optional?: boolean
-  lock?: boolean
-  onLock?: () => void
-  children?: ReactNode
-}
-export function NumberField({ label, value, onChange, missing, unit = 'mm', optional, lock, onLock, children }: FieldProps) {
-  const id = useId()
-  const [raw, setRaw] = useState<string | null>(null)
-  const [error, setError] = useState(false)
-  useEffect(() => () => missing(id, null), [id, missing])
-  const display = optional && value === 0 ? '' : fmt(unit === 'cm' ? value / 10 : value)
-  const update = (text: string) => {
-    const parsed =
-      optional && !text.trim()
-        ? 0
-        : ['mm', 'cm'].includes(unit)
-          ? parseLength(text, unit as Unit)
-          : /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(text.trim())
-            ? Number(text.replace(',', '.'))
-            : null
-    const valid = parsed !== null && Number.isFinite(parsed) && Math.abs(parsed) <= 100000
-    setRaw(text)
-    setError(!valid)
-    missing(id, valid ? null : label)
-    if (valid && parsed !== value) {
-      markTyping()
-      onChange(parsed)
-    }
-  }
-  return (
-    <div className="number-field">
-      <label htmlFor={id}>
-        {label}
-        {children}
-      </label>
-      <div className="field-box">
-        <input
-          id={id}
-          inputMode="decimal"
-          autoComplete="off"
-          spellCheck={false}
-          value={raw ?? display}
-          aria-invalid={error || undefined}
-          aria-describedby={error ? id + '-error' : undefined}
-          placeholder={optional ? 'No limit' : undefined}
-          onChange={e => update(e.target.value)}
-          onBlur={() => {
-            if (!error) setRaw(null)
-          }}
-          onKeyDown={e => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') {
-              setRaw(null)
-              setError(false)
-              missing(id, null)
-            }
-            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-              e.preventDefault()
-              update(String(Number(display || 0) + (e.key === 'ArrowUp' ? 1 : -1)))
-            }
-          }}
-        />
-        {unit && <span>{unit}</span>}
-        {onLock && (
-          <button
-            type="button"
-            className={'input-lock' + (lock ? ' active' : '')}
-            aria-label={(lock ? 'Unlock ' : 'Lock ') + label}
-            aria-pressed={lock}
-            onClick={onLock}
-            title={
-              lock
-                ? label + ' is locked: Boardform will not change it. Click to unlock.'
-                : 'Lock ' + label + ': keep it as typed when Boardform adjusts the plan.'
-            }
-          >
-            {lock ? <LockKeyhole size={13} /> : <UnlockKeyhole size={13} />}
-          </button>
-        )}
-      </div>
-      {error && (
-        <small className="field-error" id={id + '-error'}>
-          {raw?.trim() ? 'Enter a valid number.' : 'This value is missing.'}
-        </small>
-      )}
-    </div>
-  )
-}
-function Select({ label, value, onChange, children }: { label: string; value: string | number; onChange: (s: string) => void; children: ReactNode }) {
-  return (
-    <label className="select-field">
-      <span>{label}</span>
-      <span className="select-wrap">
-        <select value={value} onChange={e => onChange(e.target.value)}>
-          {children}
-        </select>
-        <ChevronDown size={14} />
-      </span>
-    </label>
-  )
-}
-function Toggle({ label, checked, onChange, detail }: { label: string; checked: boolean; onChange: () => void; detail?: string }) {
-  return (
-    <label className="toggle-row">
-      <span>
-        {label}
-        {detail && <small>{detail}</small>}
-      </span>
-      <input type="checkbox" checked={checked} onChange={onChange} />
-      <span className="switch" />
-    </label>
-  )
-}
-function FieldGrid({ children }: { children: ReactNode }) {
-  return <div className="field-grid">{children}</div>
-}
+export type { Unit }
 
 type Props = {
   intent: Intent
@@ -260,7 +137,7 @@ export function Controls({
   )
   const evenly = () => update(spaceEvenly(i, design))
   return (
-    <aside className="controls panel" aria-label="Project controls" data-active={active}>
+    <aside id="settings" className="controls panel" aria-label="Project controls" data-active={active}>
       <div className="pane-heading">
         <span className="pane-icon">
           <Settings2 size={17} />
@@ -365,7 +242,9 @@ export function Controls({
             <section className="controls-group case-size">
               <div className="section-title">
                 <h3>Structure</h3>
-                <span className="counter">{count(Math.max(0, bayCount - 1), 'divider')}</span>
+                <span className="counter">
+                  {design.cases ? count(design.cases.length, 'case') + ' side by side' : count(Math.max(0, bayCount - 1), 'divider')}
+                </span>
               </div>
               <FieldGrid>
                 <NumberField
@@ -422,148 +301,163 @@ export function Controls({
               />
             </section>
             <BaseControls i={i} update={update} unit={unit} missing={missing} />
-            <section className="controls-group case-shelf-controls">
-              <div className="section-title">
-                <h3>Shelves</h3>
-                <span className="counter">{levelCount(design)}</span>
-              </div>
-              <Select label="Shelf layout" value={i.mode} onChange={mode => update({ mode: mode as Mode })}>
-                {modes}
-              </Select>
-              {i.mode === 'target' && field('Levels per bay', 'levels', '')}
-              {i.mode === 'auto' && (
-                <p className="hint">
-                  Fits as many levels as hold an item {fmt(i.rules.itemHeight || 200)} mm tall
-                  {i.rules.hand > 0 ? ' with ' + fmt(i.rules.hand) + ' mm above it for a hand' : ''}. Change the item height under Build settings.
-                </p>
-              )}
-              <details className="disclosure bay-controls">
-                <summary>
-                  Give one bay different shelves <ChevronDown size={15} />
-                </summary>
-                <Select label="Bay to change" value={Math.min(bay, bayCount - 1)} onChange={v => setBay(Number(v))}>
-                  {Array.from({ length: bayCount }, (_, n) => (
-                    <option key={n} value={n}>
-                      Bay {n + 1}
-                    </option>
-                  ))}
-                </Select>
-                <Select
-                  label="Shelves in this bay"
-                  value={config.mode ?? 'global'}
-                  onChange={v => bayRule({ mode: v === 'global' ? undefined : (v as Mode), levels: v === 'target' ? (config.levels ?? 1) : undefined })}
-                >
-                  <option value="global">Same as the other bays</option>
+            {i.inside === 'wardrobe' ? (
+              <section className="controls-group case-shelf-controls">
+                <div className="section-title">
+                  <h3>Rails and shelves</h3>
+                  <span className="counter">
+                    {count(
+                      design.bays.reduce((n, b) => n + (b.rails?.length ?? 0), 0),
+                      'rail'
+                    )}
+                  </span>
+                </div>
+                <p className="hint">Each column is laid out for long clothes, two rails or shelves. Change that in step 1, Design, under Inside.</p>
+              </section>
+            ) : (
+              <section className="controls-group case-shelf-controls">
+                <div className="section-title">
+                  <h3>Shelves</h3>
+                  <span className="counter">{levelCount(design)}</span>
+                </div>
+                <Select label="Shelf layout" value={i.mode} onChange={mode => update({ mode: mode as Mode })}>
                   {modes}
                 </Select>
-                {config.mode === 'target' && (
-                  <NumberField
-                    label="Levels in this bay"
-                    value={config.levels ?? 1}
-                    onChange={levels => bayRule({ levels })}
-                    unit=""
-                    missing={missing}
-                    lock={i.locks.includes('levels')}
-                    onLock={() => toggleLock('levels')}
-                  />
+                {i.mode === 'target' && field('Levels per bay', 'levels', '')}
+                {i.mode === 'auto' && (
+                  <p className="hint">
+                    Fits as many levels as hold an item {fmt(i.rules.itemHeight || 200)} mm tall
+                    {i.rules.hand > 0 ? ' with ' + fmt(i.rules.hand) + ' mm above it for a hand' : ''}. Change the item height under Build settings.
+                  </p>
                 )}
-                {config.mode === 'auto' && (
-                  <NumberField
-                    label="Item height in this bay"
-                    value={config.itemHeight ?? i.rules.itemHeight ?? 0}
-                    onChange={itemHeight => bayRule({ itemHeight })}
-                    unit={unit}
-                    missing={missing}
-                  />
-                )}
-                <button className="text-button" onClick={() => bayRule({ mode: 'target', levels: 1 })}>
-                  No shelves in this bay
-                </button>
-              </details>
-              {i.mode === 'manual' && (
-                <div className="case-shelves">
-                  {i.shelves.length > 0 && (
-                    <Select label="Shelf to change" value={selected?.id ?? i.shelves[0].id} onChange={select}>
-                      {i.shelves.map(s => (
-                        <option value={s.id} key={s.id}>
-                          {s.id} · {fmt(s.y)} mm
-                        </option>
-                      ))}
-                    </Select>
+                <details className="disclosure bay-controls">
+                  <summary>
+                    Give one bay different shelves <ChevronDown size={15} />
+                  </summary>
+                  <Select label="Bay to change" value={Math.min(bay, bayCount - 1)} onChange={v => setBay(Number(v))}>
+                    {Array.from({ length: bayCount }, (_, n) => (
+                      <option key={n} value={n}>
+                        Bay {n + 1}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    label="Shelves in this bay"
+                    value={config.mode ?? 'global'}
+                    onChange={v => bayRule({ mode: v === 'global' ? undefined : (v as Mode), levels: v === 'target' ? (config.levels ?? 1) : undefined })}
+                  >
+                    <option value="global">Same as the other bays</option>
+                    {modes}
+                  </Select>
+                  {config.mode === 'target' && (
+                    <NumberField
+                      label="Levels in this bay"
+                      value={config.levels ?? 1}
+                      onChange={levels => bayRule({ levels })}
+                      unit=""
+                      missing={missing}
+                      lock={i.locks.includes('levels')}
+                      onLock={() => toggleLock('levels')}
+                    />
                   )}
-                  {selected && (
-                    <>
-                      {bayCount > 1 && <Toggle label="Move it in every bay" checked={all} onChange={() => setAll(!all)} />}
-                      <NumberField
-                        label="Shelf height from the floor"
-                        value={bayCount > 1 && !all ? positions : selected.y}
-                        onChange={setElevation}
-                        unit={unit}
-                        missing={missing}
-                      />
-                      {spacingField}
-                      {!selected.reuse && (
-                        <>
-                          <Toggle
-                            label="Fix this shelf in place"
-                            checked={!!selected.fixed}
-                            onChange={() => updateShelf(selected.id, { fixed: !selected.fixed })}
-                          />
-                          <details className="disclosure">
-                            <summary>
-                              Make this shelf shallower <ChevronDown size={14} />
-                            </summary>
-                            <NumberField
-                              label="Cut depth"
-                              value={selected.cutDepth ?? 0}
-                              onChange={cutDepth => updateShelf(selected.id, { cutDepth: cutDepth || undefined })}
-                              unit={unit}
-                              missing={missing}
-                              optional
-                            />
-                            <p className="hint">Leave blank to use the available depth.</p>
-                          </details>
-                        </>
-                      )}
-                      {selected.reuse && (
-                        <p className="hint">
-                          Reusing {fmt(selected.width)} × {fmt(selected.depth)} mm board.
-                        </p>
-                      )}
-                      {bayCount > 1 && (
-                        <Toggle
-                          label={'Include in bay ' + (bay + 1)}
-                          checked={!config.omit?.includes(selected.id)}
-                          onChange={() =>
-                            bayRule({
-                              omit: config.omit?.includes(selected.id) ? config.omit.filter(id => id !== selected.id) : [...(config.omit ?? []), selected.id]
-                            })
-                          }
-                        />
-                      )}
-                      <div className="inline-actions">
-                        <button onClick={() => add(selected.id)}>
-                          <Copy size={13} /> Duplicate
-                        </button>
-                        <button onClick={() => remove(selected.id)}>
-                          <Trash2 size={13} /> Remove
-                        </button>
-                      </div>
-                    </>
+                  {config.mode === 'auto' && (
+                    <NumberField
+                      label="Item height in this bay"
+                      value={config.itemHeight ?? i.rules.itemHeight ?? 0}
+                      onChange={itemHeight => bayRule({ itemHeight })}
+                      unit={unit}
+                      missing={missing}
+                    />
                   )}
-                  <div className="shelf-actions">
-                    <button className="button add-button" disabled={i.shelves.length >= 100} onClick={() => add()}>
-                      <Plus size={16} /> Add shelf
-                    </button>
-                    {i.shelves.length > 1 && (
-                      <button className="button" onClick={evenly}>
-                        Space evenly
-                      </button>
+                  <button className="text-button" onClick={() => bayRule({ mode: 'target', levels: 1 })}>
+                    No shelves in this bay
+                  </button>
+                </details>
+                {i.mode === 'manual' && (
+                  <div className="case-shelves">
+                    {i.shelves.length > 0 && (
+                      <Select label="Shelf to change" value={selected?.id ?? i.shelves[0].id} onChange={select}>
+                        {i.shelves.map(s => (
+                          <option value={s.id} key={s.id}>
+                            {s.id} · {fmt(s.y)} mm
+                          </option>
+                        ))}
+                      </Select>
                     )}
+                    {selected && (
+                      <>
+                        {bayCount > 1 && <Toggle label="Move it in every bay" checked={all} onChange={() => setAll(!all)} />}
+                        <NumberField
+                          label="Shelf height from the floor"
+                          value={bayCount > 1 && !all ? positions : selected.y}
+                          onChange={setElevation}
+                          unit={unit}
+                          missing={missing}
+                        />
+                        {spacingField}
+                        {!selected.reuse && (
+                          <>
+                            <Toggle
+                              label="Fix this shelf in place"
+                              checked={!!selected.fixed}
+                              onChange={() => updateShelf(selected.id, { fixed: !selected.fixed })}
+                            />
+                            <details className="disclosure">
+                              <summary>
+                                Make this shelf shallower <ChevronDown size={14} />
+                              </summary>
+                              <NumberField
+                                label="Cut depth"
+                                value={selected.cutDepth ?? 0}
+                                onChange={cutDepth => updateShelf(selected.id, { cutDepth: cutDepth || undefined })}
+                                unit={unit}
+                                missing={missing}
+                                optional
+                              />
+                              <p className="hint">Leave blank to use the available depth.</p>
+                            </details>
+                          </>
+                        )}
+                        {selected.reuse && (
+                          <p className="hint">
+                            Reusing {fmt(selected.width)} × {fmt(selected.depth)} mm board.
+                          </p>
+                        )}
+                        {bayCount > 1 && (
+                          <Toggle
+                            label={'Include in bay ' + (bay + 1)}
+                            checked={!config.omit?.includes(selected.id)}
+                            onChange={() =>
+                              bayRule({
+                                omit: config.omit?.includes(selected.id) ? config.omit.filter(id => id !== selected.id) : [...(config.omit ?? []), selected.id]
+                              })
+                            }
+                          />
+                        )}
+                        <div className="inline-actions">
+                          <button onClick={() => add(selected.id)}>
+                            <Copy size={13} /> Duplicate
+                          </button>
+                          <button onClick={() => remove(selected.id)}>
+                            <Trash2 size={13} /> Remove
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    <div className="shelf-actions">
+                      <button className="button add-button" disabled={i.shelves.length >= 100} onClick={() => add()}>
+                        <Plus size={16} /> Add shelf
+                      </button>
+                      {i.shelves.length > 1 && (
+                        <button className="button" onClick={evenly}>
+                          Space evenly
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </section>
+                )}
+              </section>
+            )}
             <section className="controls-group case-doors">
               <div className="section-title">
                 <h3>Doors</h3>
@@ -712,7 +606,7 @@ function BaseControls({ i, update, unit, missing }: { i: Intent; update: (patch:
  * a level ceiling that starts to slope a set distance from the wall, or a slope rising from a low wall.
  * Cases are cut to fit under it; wall boards stay below it.
  */
-function CeilingControls({
+export function CeilingControls({
   i,
   update,
   unit,
@@ -858,7 +752,7 @@ function CeilingDiagram({ c, design, depth, top }: { c: Ceiling; design: Design;
   const onWall = profile[0][1] > 0
   const room: [number, number][] = [[span, 0], ...(onWall ? [[0, 0] as [number, number]] : []), ...profile, [span, profile.at(-1)![1]]]
   // The furniture as built: the case side as cut, or each wall board.
-  const side = design.parts.find(p => p.id === 'F-L')
+  const side = design.parts.find(p => p.id.endsWith('F-L'))
   const pieces: [number, number][][] =
     design.intent.form === 'case'
       ? side
