@@ -14,11 +14,11 @@ export function roomRound(d: Design): { site: Site; left?: number; right?: numbe
   if (!site || !set) return null
   const things = site.things
     .map(thing => {
-      const b = thingBox(thing, site)
+      const b = thingBox(thing, site, d.intent.ceiling)
       const [from, to] = [Math.max(-NEAR, b.x - site.x), Math.min(d.width + NEAR, b.x - site.x + b.w)]
       return { thing, box: { ...b, x: from, w: to - from, z: set.back - b.z - b.d }, name: kindInfo(thing.kind).name, solid: isSolid(thing) }
     })
-    .filter(({ box }) => box.w > 0)
+    .filter(({ thing, box }) => box.w > 0 && (box.h > 0 || thing.on !== 'slope'))
   return {
     site,
     back: set.back,

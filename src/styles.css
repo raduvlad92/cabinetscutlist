@@ -313,6 +313,8 @@ h1,h2,h3,p,figure,ul,dl {margin:0}
 .ceiling-diagram text {font:600 10.5px var(--display);fill:var(--tape)}
 .ceiling-diagram .angle {fill:#fff}
 .ceiling-diagram .caption {font:500 9.5px var(--display);fill:#ffffffb3}
+.reveal-diagram .wall {fill:#ffffff1f}
+.reveal-diagram .glass {stroke:#8fd3ff;stroke-width:2}
 .ceiling-readout {display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--sub);margin-top:8px}
 .ceiling-readout b {color:var(--ink);font-weight:600}
 .fill-ceiling {margin-top:9px;width:100%}

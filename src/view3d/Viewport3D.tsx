@@ -223,7 +223,8 @@ export default function Viewport3D({ design, fronts, bay = 0, selected, onSelect
             const met = design.setting?.met.find(m => m.thing.id === t.id)
             if (!met) return null
             const b = t.box
-            const p = project([b.x + b.w / 2, Math.min(b.y + b.h / 2, 1500), met.thing.on === 'back' ? b.z : b.z + b.d / 2])
+            const on = met.thing.on
+            const p = project([b.x + b.w / 2, on === 'slope' ? b.y + b.h / 2 : Math.min(b.y + b.h / 2, 1500), on === 'back' ? b.z : b.z + b.d / 2])
             const info = kindInfo(met.thing.kind)
             return (
               <button
