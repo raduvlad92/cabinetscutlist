@@ -360,3 +360,31 @@ test('a project saved with a flat top at the height of the wall opens with the s
   }
   assert.equal(settled(loft), loft)
 })
+
+test('a window moved into the slope becomes a roof window there, a second one goes beside it, and both keep their depth in the roof', async () => {
+  const { added, edited } = await import('../src/app/roomEdit')
+  const { reveal, siteOf } = await import('../src/room')
+  const { shareHash, readShare } = await import('../src/project')
+  let i: Intent = { ...bookcase, depth: 400, height: 2000, ceiling: roof }
+  const ids: string[] = []
+  for (let n = 0; n < 2; n++) {
+    const { patch, id } = added(i, 'window')
+    i = { ...i, ...patch }
+    i = { ...i, ...edited(i, id, { on: 'slope' }) }
+    ids.push(id)
+  }
+  const [a, b] = ids.map(id => siteOf(i).things.find(t => t.id === id)!)
+  assert.equal(a.on, 'slope')
+  assert.equal(a.width, 780)
+  // Up the slope from where it starts, and no higher than the room.
+  assert.ok(a.y! >= 1000 && a.y! + a.height * Math.sin((40 * Math.PI) / 180) <= siteOf(i).height)
+  assert.ok(b.at >= a.at + a.width, 'the second roof window sits beside the first, not on it')
+  // Deeper in a roof than a wall by default, the frame set toward the outside; both can be changed and are kept.
+  assert.equal(reveal(a).wall, 280)
+  i = { ...i, ...edited(i, a.id, { wall: 320, set: 90 }) }
+  const shared = await readShare(await shareHash({ ...defaultProject, intent: i }))
+  const back = shared!.intent.site!.things.find(t => t.id === a.id)!
+  assert.deepEqual(reveal(back), { wall: 320, set: 90 })
+  const met = solve(i).requested.setting!.met.find(m => m.thing.id === a.id)!
+  assert.ok(met.box.h > 0 && met.box.d > 0, 'it has a place in the slope')
+})

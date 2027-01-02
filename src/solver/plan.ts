@@ -62,7 +62,7 @@ export function planRun(i: Intent, H: number): RunPlan {
     back,
     height: s.height,
     depth: s.depth,
-    met: s.things.map(thing => ({ thing, box: local(thingBox(thing, s)), state: 'away' as const, note: '' }))
+    met: s.things.map(thing => ({ thing, box: local(thingBox(thing, s, i.ceiling)), state: 'away' as const, note: '' }))
   }
   type Block = { a: number; b: number; piece: 'gap' | 'cover' | 'shallow'; thing: Thing; depth: number }
   const blocks: Block[] = []

@@ -19,6 +19,7 @@ import {
   swingStep
 } from '../physics'
 import { placeBody } from './contents3d'
+import { cameraLayers, hide } from './layers'
 import { createLight, drawnInSoftware, type Light } from './light'
 import { createMaterials, STAGE } from './materials'
 import { settingOf } from './room3d'
@@ -54,7 +55,7 @@ export type Engine = ReturnType<typeof createEngine>
  * The live view: a scene that is rebuilt whenever the design changes, a camera that orbits it, and everything
  * that moves. Leaves have weight and stop where they meet something, clothes swing on their rails, things
  * drop onto their shelves and the whole piece can be pulled over. Frames are only drawn while something
- * moves; once all is still the picture settles into soft daylight.
+ * moves, and every frame is lit the same way, so the picture does not change when it stops.
  */
 export function createEngine(element: HTMLElement, handlers: Handlers) {
   // Without a graphics chip every frame takes a good part of a second: the picture is then drawn smaller, and
@@ -68,12 +69,14 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
   renderer.setPixelRatio(sharpness)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
   const canvas = renderer.domElement
   canvas.className = 'viewport-canvas'
   element.prepend(canvas)
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(30, 1, 10, 100000)
+  cameraLayers(camera.layers)
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = !still
   controls.dampingFactor = 0.09
@@ -81,7 +84,7 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
   controls.minPolarAngle = 0.08
   controls.zoomSpeed = 0.8
   const materials = createMaterials()
-  const light: Light = createLight(renderer, scene)
+  const light: Light = createLight(renderer, scene, camera)
   let environment: THREE.Texture | null = null
 
   let model: Model | null = null
@@ -101,7 +104,6 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
   let tug: { time: number; balance: Balance; fixed: boolean; done: boolean } | null = null
 
   const invalidate = () => {
-    light.restart()
     delete canvas.dataset.still
     if (!frame) frame = requestAnimationFrame(tick)
   }
@@ -260,27 +262,21 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
     for (let left = Math.min(0.25, since / 1000), first = true; first || left > 0.001; left -= 0.034, first = false)
       moving = step(Math.min(0.034, Math.max(0, left))) || moving
     const turning = controls.update()
-    for (const hide of model?.hides ?? []) hide.object.visible = !hide.behind(camera.position)
-    if (moving || turning || !inRoom) {
-      if (moving || turning) ease(since)
-      light.restart()
-      light.draw(camera)
-      handlers.frame()
-      if (moving || turning) frame = requestAnimationFrame(tick)
-      else {
-        last = 0
-        canvas.dataset.still = ''
-      }
-      return
-    }
-    // All is still: let the light gather, a few samples to a frame.
-    if (light.gather(camera)) frame = requestAnimationFrame(tick)
-    else {
+    // A wall the camera is behind makes way for the view, but keeps its shadows.
+    for (const h of model?.hides ?? []) hide(h.object, h.behind(camera.position))
+    // Only what moves changes a shadow; turning the view does not.
+    if (moving) light.changed()
+    if (moving || turning) ease(since)
+    light.draw()
+    handlers.frame()
+    // Turning the view already asked for the next frame (its change event): one frame is asked for, never two,
+    // or every frame would ask for two more and the view would be drawn ever more times a frame while it turns.
+    if (moving || turning) frame ||= requestAnimationFrame(tick)
+    else if (!frame) {
       last = 0
       // Says the picture is finished, for whoever wants to take one.
       canvas.dataset.still = ''
     }
-    if (light.fresh()) handlers.frame()
   }
 
   function fit(keepDirection: boolean) {
@@ -347,7 +343,8 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
     if (!model) return null
     aim(event)
     const held = clothes ? model.body.children.flatMap(group => group.children.filter(child => child instanceof THREE.InstancedMesh)) : []
-    const touch = model.room?.things.filter(t => t.group.visible).map(t => t.touch) ?? []
+    // A thing on a wall the camera is behind is out of reach: it is on a layer the ray does not see.
+    const touch = model.room?.things.map(t => t.touch) ?? []
     const found = ray.intersectObjects([...model.pickable, ...touch, ...held], false)[0]
     if (!found) return null
     const { partId, thingId } = found.object.userData as { partId?: string; thingId?: string }
@@ -363,15 +360,18 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
     aim(event)
     const on = setting.met.find(m => m.thing.id === id)?.thing.on ?? 'back'
     const at = new THREE.Vector3()
+    const slope = model?.room?.slope
     const surface =
       id === FURNITURE
         ? new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
-        : on === 'back'
-          ? new THREE.Plane(new THREE.Vector3(0, 0, 1), setting.back)
-          : new THREE.Plane(new THREE.Vector3(1, 0, 0), on === 'left' ? -setting.left : -setting.right)
+        : on === 'slope' && slope
+          ? slope
+          : on === 'back' || on === 'slope'
+            ? new THREE.Plane(new THREE.Vector3(0, 0, 1), setting.back)
+            : new THREE.Plane(new THREE.Vector3(1, 0, 0), on === 'left' ? -setting.left : -setting.right)
     if (!ray.ray.intersectPlane(surface, at)) return null
-    // Along the wall itself, which stays put while the furniture moves in front of it.
-    return { along: on === 'back' ? at.x - setting.left : setting.back + at.z, up: at.y }
+    // Along the wall itself, which stays put while the furniture moves in front of it. Up a slope is still up.
+    return { along: on === 'back' || on === 'slope' ? at.x - setting.left : setting.back + at.z, up: at.y }
   }
   let drag: { id: string; from: Moved; moved: boolean; x: number; y: number } | null = null
   const startDrag = (id: string, event: PointerEvent) => {
@@ -524,6 +524,7 @@ export function createEngine(element: HTMLElement, handlers: Handlers) {
       }
       model = buildModel(design, materials, { ...options, fronts: options.fronts === 'hidden' ? 'hidden' : 'closed' })
       scene.add(model.root)
+      light.windows(model.room?.windows ?? [])
       adopt(model)
       pose()
       pendulums = model.bodies.map((body, n) => ({ angle: 0, speed: options.settle && !still ? Math.sin(n * 5.3) * 0.6 : 0, length: body.length }))

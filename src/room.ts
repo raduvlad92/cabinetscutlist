@@ -1,4 +1,5 @@
-import type { Box, Intent } from './model'
+import { slopeReach, slopeSin, slopeCos, slopeSpan } from './ceiling'
+import type { Box, Ceiling, Intent } from './model'
 
 /**
  * The room the furniture stands in, measured along the wall behind it: how long and high the wall is,
@@ -7,8 +8,10 @@ import type { Box, Intent } from './model'
  *
  * Room coordinates: `at` runs from the left end of the wall behind the furniture, `y` up from the floor and
  * `depth` out from the wall into the room. A thing on a side wall is measured out from the corner instead.
+ * A roof window in a sloped ceiling is measured along the wall like one on the back wall, `y` is the height of
+ * its bottom edge and `height` its length up the slope.
  */
-export type WallSide = 'back' | 'left' | 'right'
+export type WallSide = 'back' | 'left' | 'right' | 'slope'
 export type ThingKind = 'column' | 'wall' | 'beam' | 'radiator' | 'socket' | 'switch' | 'water' | 'pipe' | 'vent' | 'meter' | 'window' | 'door'
 export type Thing = {
   id: string
@@ -24,6 +27,9 @@ export type Thing = {
    * stays reachable from inside. False: nothing is built in front of it.
    */
   cover: boolean
+  /** A window or room door: how thick the wall (or roof) it is in is, and how far in from the room side its frame stands. */
+  wall?: number
+  set?: number
 }
 export type Site = {
   width: number
@@ -287,26 +293,64 @@ export const siteOf = (i: Intent): Site => i.site ?? defaultSite(i)
 /** A full-height thing reaches the ceiling whatever its height field says. */
 export const thingHeight = (t: Thing, s: Site) => (t.height > 0 ? Math.min(t.height, Math.max(0, s.height - t.y)) : Math.max(0, s.height - t.y))
 
+/** Things that sit in the thickness of their wall rather than on it. */
+export const inWall = (t: Pick<Thing, 'kind'>) => t.kind === 'window' || t.kind === 'door'
+/** Thickest wall or roof a window or door can be set in, mm. */
+export const WALL_MAX = 1500
+/**
+ * How thick the wall round a window or door is, and how far in from the room side its frame (a door: its leaf)
+ * stands. Until somebody types them: an outside wall with the window halfway in, an inside wall with the door
+ * flush with the room, and a roof with the window near its outer face.
+ */
+export function reveal(t: Thing): { wall: number; set: number } {
+  const frame = Math.max(1, t.depth)
+  const wall = Math.max(frame, Math.min(WALL_MAX, t.wall ?? (t.kind === 'door' ? 120 : t.on === 'slope' ? 280 : 300)))
+  const usual = t.kind === 'door' ? 0 : Math.round((wall - frame) * (t.on === 'slope' ? 0.7 : 0.5))
+  return { wall, set: Math.max(0, Math.min(wall - frame, t.set ?? usual)) }
+}
+
+/** A roof window moved onto the sloped part of the ceiling and made to fit it; unchanged where there is no slope. */
+export function onSlope(t: Thing, s: Site, c: Ceiling | undefined): Thing {
+  const span = c && slopeSpan(c, s.height)
+  if (!span || !c) return t
+  const sin = slopeSin(c)
+  const height = Math.round(Math.max(10, Math.min(t.height > 0 ? t.height : 1180, (span.high - span.low) / sin)))
+  const y = Math.round(Math.max(span.low, Math.min(t.y, span.high - height * sin)))
+  return { ...t, height, y }
+}
+
 /** A thing as a box in the room: x from the left end of the wall, y up, z out from the wall behind the furniture. */
-export function thingBox(t: Thing, s: Site): Box {
+export function thingBox(t: Thing, s: Site, c?: Ceiling): Box {
+  if (t.on === 'slope') {
+    // What a roof window takes up: its bottom edge nearer the wall, its top further out and higher.
+    if (!c || !slopeSpan(c, s.height)) return { x: t.at, y: t.y, z: 0, w: t.width, h: 0, d: 0 }
+    const r = onSlope(t, s, c)
+    return { x: t.at, y: r.y, z: slopeReach(c, r.y), w: t.width, h: r.height * slopeSin(c), d: r.height * slopeCos(c) }
+  }
   const h = thingHeight(t, s)
   if (t.on === 'back') return { x: t.at, y: t.y, z: 0, w: t.width, h, d: t.depth }
   return { x: t.on === 'left' ? 0 : s.width - t.depth, y: t.y, z: t.at, w: t.depth, h, d: t.width }
 }
 
-/** Keep a thing inside its wall. */
-export function settle(t: Thing, s: Site): Thing {
-  const long = t.on === 'back' ? s.width : s.depth
+/** Keep a thing inside its wall, or a roof window inside the slope. */
+export function settle(t: Thing, s: Site, c?: Ceiling): Thing {
+  const long = t.on === 'back' || t.on === 'slope' ? s.width : s.depth
   const width = Math.max(10, Math.min(t.width, long))
   const height = t.height > 0 ? Math.min(Math.max(10, t.height), s.height) : t.height
-  return {
+  const depth = Math.max(1, Math.min(t.depth, s.depth))
+  const wall = t.wall === undefined ? {} : { wall: Math.round(Math.max(depth, Math.min(WALL_MAX, t.wall))) }
+  const set = t.set === undefined ? {} : { set: Math.round(Math.max(0, Math.min(t.set, (wall.wall ?? reveal({ ...t, depth }).wall) - depth))) }
+  const out: Thing = {
     ...t,
+    ...wall,
+    ...set,
     width,
     height,
-    depth: Math.max(1, Math.min(t.depth, s.depth)),
+    depth,
     at: Math.round(Math.max(0, Math.min(t.at, long - width))),
     y: Math.round(Math.max(0, Math.min(t.y, s.height - (height > 0 ? height : 10))))
   }
+  return t.on === 'slope' ? onSlope({ ...out, y: t.y, height: t.height }, s, c) : out
 }
 
 /** A new thing of a kind, placed where it does not land on another: in front of the furniture first, then along the wall. */

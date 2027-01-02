@@ -158,7 +158,7 @@ export function roomFor(i: Intent, room: RoomAsk | undefined): Site {
   const left = room?.left ? 0 : beside
   const right = room?.right ? 0 : beside
   const base: Site = { ...site, left: !!room?.left, right: !!room?.right, x: left, width: i.width + left + right }
-  const things = (room?.things ?? []).map((t, n) => settleThing({ ...t, id: 'T' + (n + 1), at: t.at + (t.on === 'back' ? left : 0) }, base))
+  const things = (room?.things ?? []).map((t, n) => settleThing({ ...t, id: 'T' + (n + 1), at: t.at + (t.on === 'back' || t.on === 'slope' ? left : 0) }, base))
   return { ...base, things, nextId: things.length + 1 }
 }
 

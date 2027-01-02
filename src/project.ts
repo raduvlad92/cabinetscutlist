@@ -34,13 +34,16 @@ const site = z.object({
       z.object({
         id: z.string().regex(/^T\d{1,6}$/),
         kind: z.enum(kinds),
-        on: z.enum(['back', 'left', 'right']),
+        on: z.enum(['back', 'left', 'right', 'slope']),
         at: metric,
         y: metric,
         width: metric,
         height: metric,
         depth: metric,
-        cover: z.boolean()
+        cover: z.boolean(),
+        // Added within version 2: a window or door saved before these sits in a wall of the usual thickness.
+        wall: metric.optional(),
+        set: metric.optional()
       })
     )
     .max(60),

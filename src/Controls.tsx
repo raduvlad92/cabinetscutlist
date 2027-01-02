@@ -16,7 +16,7 @@ import {
   type Style
 } from './model'
 import { ceilingAt, ceilingProfile, ceilingValid, kneeOf, topShelf, withAngle, withCeilingHeight, withKnee, withReach } from './ceiling'
-import { roomWith } from './app/roomEdit'
+import { roomWith, slopeKept } from './app/roomEdit'
 import { siteOf } from './room'
 import { ceilingFill } from './solver'
 import { spaceEvenly, standOn } from './app/edit'
@@ -627,7 +627,8 @@ export function CeilingControls({
   design: Design
 }) {
   const c = i.ceiling
-  const put = (ceiling: Ceiling, also: Partial<Intent> = {}) => update({ ceiling, ...also })
+  // Roof windows stay in the slope as it changes.
+  const put = (ceiling: Ceiling, also: Partial<Intent> = {}) => update({ ...slopeKept(i, ceiling), ...also })
   const on = c.slope === 'back'
   const level = c.beyond === 'level'
   const flat = c.top === 'flat'

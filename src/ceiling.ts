@@ -61,6 +61,22 @@ export function ceilingAt(c: Ceiling, s: number) {
 }
 
 /**
+ * The sloped part of the ceiling, where a roof window can go: from the height where it leaves the wall (or the
+ * floor) to where it meets the level ceiling, or the top of the room when it rises all the way. None when the
+ * ceiling does not slope, or hardly does.
+ */
+export function slopeSpan(c: Ceiling, roomHeight: number): { low: number; high: number; angle: number } | null {
+  if (c.slope !== 'back' || !ceilingValid(c)) return null
+  const low = Math.max(0, kneeOf(c))
+  const high = c.beyond === 'level' ? c.height : roomHeight
+  return high - low >= 100 ? { low, high, angle: c.angle } : null
+}
+/** How far out from the wall the slope is `y` high. */
+export const slopeReach = (c: Ceiling, y: number) => c.from + (y - c.height) / Math.tan(rad(c.angle))
+export const slopeSin = (c: Ceiling) => Math.sin(rad(c.angle))
+export const slopeCos = (c: Ceiling) => Math.cos(rad(c.angle))
+
+/**
  * The room in section as points (distance from the wall, height), from where the slope meets the wall
  * (or the floor, when it comes down that far) outward to `reach`. A rising slope is cut off at `cap`.
  * A level ceiling adds the bend where the slope starts.

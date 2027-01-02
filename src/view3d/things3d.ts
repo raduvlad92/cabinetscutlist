@@ -1,13 +1,24 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { Met } from '../model'
+import { inWall, reveal } from '../room'
 import type { Materials } from './materials'
 
 /**
  * The things on the walls of a room, modelled at their real size. Each is built flat on a wall in its own
  * frame: x along the wall from its left edge, y up from its foot, z out of the wall into the room.
  */
-type Kit = { m: Materials; w: number; h: number; d: number; g: THREE.Group }
+type Kit = {
+  m: Materials
+  w: number
+  h: number
+  d: number
+  g: THREE.Group
+  /** A window or door: how far in from the room side of its wall its frame stands. */
+  set?: number
+  /** A window in a sloped ceiling. */
+  roof?: boolean
+}
 
 const box = (k: Kit, material: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, radius = 0) => {
   const r = Math.min(radius, w / 2.01, h / 2.01, d / 2.01)
@@ -188,46 +199,70 @@ function frame(k: Kit, x: number, y: number, w: number, h: number, t: number, z:
   box(k, k.m.trim, x, y + t, z, t, h - 2 * t, d, 3)
   box(k, k.m.trim, x + w - t, y + t, z, t, h - 2 * t, d, 3)
 }
-/** A window: its frame, one or two opening sashes with daylight behind the panes, a handle and a sill. */
+/**
+ * A window in the thickness of its wall: its frame set in from the room side, one or two opening sashes with
+ * daylight behind the panes, a handle, and a window board from the frame out over the wall. A roof window has
+ * one sash and its handle along the top, and no board.
+ */
 function window3d(k: Kit) {
   const { m, w, h, d } = k
-  frame(k, 0, 0, w, h, 46, 0, d)
-  const sashes = w > 900 ? 2 : 1
+  const set = k.set ?? 0
+  const inner = new THREE.Group()
+  inner.position.z = -(set + d)
+  k.g.add(inner)
+  const f: Kit = { ...k, g: inner }
+  frame(f, 0, 0, w, h, 46, 0, d)
+  const sashes = !k.roof && w > 900 ? 2 : 1
   const sw = (w - 92) / sashes
   for (let n = 0; n < sashes; n++) {
     const x = 46 + n * sw
-    frame(k, x, 46, sw, h - 92, 52, d * 0.3, d * 0.85)
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(sw - 104, h - 196), m.pane)
+    frame(f, x, 46, sw, h - 92, 52, d * 0.3, d * 0.85)
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(1, sw - 104), Math.max(1, h - 196)), m.pane)
     pane.position.set(x + sw / 2, h / 2, d * 0.5)
-    k.g.add(pane)
+    inner.add(pane)
+  }
+  if (k.roof) {
+    box(f, m.steel, w / 2 - 70, h - 80, d * 1.05, 140, 22, 14, 4)
+    return
   }
   const hx = sashes > 1 ? 46 + sw + 26 : 46 + sw - 26
-  box(k, m.steel, hx - 9, h * 0.44, d * 1.12, 18, 46, 8, 3)
-  box(k, m.steel, hx - 6, h * 0.44 - 74, d * 1.3, 12, 100, 11, 5)
-  box(k, m.trim, -40, -30, 0, w + 80, 28, d + 120, 6)
+  box(f, m.steel, hx - 9, h * 0.44, d * 1.12, 18, 46, 8, 3)
+  box(f, m.steel, hx - 6, h * 0.44 - 74, d * 1.3, 12, 100, 11, 5)
+  // The board across the bottom of the opening, and its nose over the wall with an ear either side.
+  const board = 25
+  if (set > 1) box(k, m.trim, 0, -board, -set, w, board, set)
+  box(k, m.trim, -40, -board, 0, w + 80, board, 30, 4)
 }
 
-/** A panelled room door in its lining, with its handle and the quarter circle its leaf sweeps over the floor. */
+/**
+ * A panelled room door: its leaf set in from the room side of the wall, the architrave round the opening on
+ * the room side, its handle, and the quarter circle its leaf sweeps over the floor.
+ */
 function door(k: Kit) {
   const { m, w, h, d } = k
   const lining = 62
   box(k, m.trim, -lining, 0, 0, lining, h + lining, 18, 3)
   box(k, m.trim, w, 0, 0, lining, h + lining, 18, 3)
   box(k, m.trim, 0, h, 0, w, lining, 18, 3)
-  box(k, m.trim, 2, 6, 0, w - 4, h - 8, Math.min(14, d * 0.4), 2)
+  const thick = Math.min(14, d * 0.4)
+  const leaf = new THREE.Group()
+  leaf.position.z = -((k.set ?? 0) + thick)
+  k.g.add(leaf)
+  const l: Kit = { ...k, g: leaf }
+  box(l, m.trim, 2, 6, 0, w - 4, h - 8, thick, 2)
   // Two raised panels.
   for (const [y, hh] of [
     [h * 0.09, h * 0.36],
     [h * 0.52, h * 0.4]
   ]) {
-    frame(k, w * 0.15, y, w * 0.7, hh, 20, 10, 9)
-    box(k, m.trim, w * 0.15 + 34, y + 34, 10, w * 0.7 - 68, hh - 68, 6, 3)
+    frame(l, w * 0.15, y, w * 0.7, hh, 20, 10, 9)
+    box(l, m.trim, w * 0.15 + 34, y + 34, 10, w * 0.7 - 68, hh - 68, 6, 3)
   }
   const y = 1040
-  box(k, m.steel, w - 78, y - 110, 13, 38, 200, 5, 2)
-  bar(k, m.steel, [w - 58, y, 16], [w - 58, y, 62], 9)
-  bar(k, m.steel, [w - 62, y, 58], [w - 176, y, 58], 9.5)
-  for (const at of [0.12, 0.85]) bar(k, m.steel, [4, h * at, 14], [4, h * at + 90, 14], 7)
+  box(l, m.steel, w - 78, y - 110, 13, 38, 200, 5, 2)
+  bar(l, m.steel, [w - 58, y, 16], [w - 58, y, 62], 9)
+  bar(l, m.steel, [w - 62, y, 58], [w - 176, y, 58], 9.5)
+  for (const at of [0.12, 0.85]) bar(l, m.steel, [4, h * at, 14], [4, h * at + 90, 14], 7)
   const sweep = new THREE.Mesh(new THREE.RingGeometry(0, w, 40, 1, 0, Math.PI / 2), m.swingArc)
   sweep.rotation.x = Math.PI / 2
   sweep.position.set(0, 2.5 - (k.g.userData.foot as number), 0)
@@ -243,15 +278,20 @@ export type ThingModel = { id: string; group: THREE.Group; touch: THREE.Mesh; bo
 
 /**
  * One thing in design coordinates, turned to face out of the wall it is on. `foot` is how far its own foot is
- * above the floor, for what reaches down to it.
+ * above the floor, for what reaches down to it. A roof window is given its place in the slope by the room
+ * (`slope`: its length up the slope), which turns it to lie in the slope.
  */
-export function thingModel(met: Met, materials: Materials, selected: boolean): ThingModel {
+export function thingModel(met: Met, materials: Materials, selected: boolean, slope?: { length: number }): ThingModel {
   const { thing, box: b } = met
   const group = new THREE.Group()
-  const along = thing.on === 'back' ? b.w : b.d
-  const out = thing.on === 'back' ? b.d : b.w
+  const side = thing.on === 'left' || thing.on === 'right'
+  const along = side ? b.d : b.w
+  const out = thing.on === 'back' ? b.d : side ? b.w : thing.depth
+  const high = slope ? slope.length : b.h
   group.userData.foot = b.y
-  const k: Kit = { m: materials, w: along, h: b.h, d: out, g: group }
+  const walled = inWall(thing)
+  const { set } = reveal(thing)
+  const k: Kit = { m: materials, w: along, h: high, d: out, g: group, set: walled ? set : undefined, roof: !!slope }
   const build = {
     column: plastered,
     wall: plastered,
@@ -266,22 +306,24 @@ export function thingModel(met: Met, materials: Materials, selected: boolean): T
     window: window3d,
     door
   }[thing.kind]
-  if (along > 0 && b.h > 0 && out > 0) build(k)
+  if (along > 0 && high > 0 && out > 0) build(k)
   group.traverse(child => {
     if (!(child instanceof THREE.Mesh)) return
     child.castShadow = child.material !== materials.swingArc && child.material !== materials.pane
     child.receiveShadow = child.material !== materials.swingArc
   })
-  // A hand needs more to hold than an 80 mm outlet: the touch box is never smaller than that.
+  // A hand needs more to hold than an 80 mm outlet: the touch box is never smaller than that. A window or door
+  // is held anywhere from its frame in the wall to just in front of the wall.
   const grow = (n: number) => Math.max(0, (150 - n) / 2)
-  const [gx, gy] = [grow(along), grow(b.h)]
-  const touch = new THREE.Mesh(new THREE.BoxGeometry(along + 2 * gx, b.h + 2 * gy, out + 30), materials.touch)
-  touch.position.set(along / 2, b.h / 2, out / 2)
+  const [gx, gy] = [grow(along), grow(high)]
+  const [z0, z1] = walled ? [-(set + out), 60] : [0, out + 30]
+  const touch = new THREE.Mesh(new THREE.BoxGeometry(along + 2 * gx, high + 2 * gy, z1 - z0), materials.touch)
+  touch.position.set(along / 2, high / 2, (z0 + z1) / 2)
   touch.userData.thingId = thing.id
   group.add(touch)
   if (selected) {
-    const rim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(along + 16, b.h + 16, out + 10)), materials.thingSelected)
-    rim.position.set(along / 2, b.h / 2, out / 2)
+    const rim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(along + 16, high + 16, z1 - z0 - 20)), materials.thingSelected)
+    rim.position.set(along / 2, high / 2, (z0 + z1) / 2)
     rim.renderOrder = 7
     group.add(rim)
   }
@@ -291,7 +333,7 @@ export function thingModel(met: Met, materials: Materials, selected: boolean): T
     // The left wall is seen from its right: along it runs from the corner toward the viewer.
     group.position.set(b.x, b.y, -b.z)
     group.rotation.y = Math.PI / 2
-  } else {
+  } else if (thing.on === 'right') {
     group.position.set(b.x + b.w, b.y, -(b.z + b.d))
     group.rotation.y = -Math.PI / 2
   }

@@ -5,8 +5,8 @@ import { withCeilingHeight } from '../../ceiling'
 import { CeilingControls } from '../../Controls'
 import { FieldGrid, NumberField, Toggle } from '../../fields'
 import { fmt, type Met } from '../../model'
-import { isSolid, kindInfo, KINDS, siteOf, type Thing, type ThingKind, type WallSide } from '../../room'
-import { added, chosen, copied, edited, endWalls, placed, removed, roomWith, spanOf, wallLength } from '../roomEdit'
+import { inWall, isSolid, kindInfo, KINDS, reveal, siteOf, type Thing, type ThingKind, type WallSide } from '../../room'
+import { added, chosen, copied, edited, endWalls, placed, removed, roomWith, sloped, spanOf, wallLength } from '../roomEdit'
 import { FillChips, Pick, type TabProps } from './SizeTab'
 
 type Ends = 'free' | 'left' | 'right' | 'both'
@@ -166,8 +166,60 @@ export function RoomTab({ intent: i, design, change, unit, missing, thing, pick 
 const SIDES: { id: WallSide; label: string }[] = [
   { id: 'left', label: 'Left wall' },
   { id: 'back', label: 'Back wall' },
-  { id: 'right', label: 'Right wall' }
+  { id: 'right', label: 'Right wall' },
+  { id: 'slope', label: 'Slope' }
 ]
+
+/**
+ * A window or door seen from above, cut through its wall: how thick the wall is, and how far in from the room
+ * side the frame (or the door leaf) stands.
+ */
+function RevealDiagram({ thing: t }: { thing: Thing }) {
+  const { wall, set } = reveal(t)
+  const [top, band] = [22, 50]
+  const k = band / wall
+  const room = top + band
+  const frame = Math.max(3, t.depth * k)
+  const y = room - set * k - frame
+  const door = t.kind === 'door'
+  const roof = t.on === 'slope'
+  return (
+    <svg
+      className="ceiling-diagram reveal-diagram"
+      viewBox="0 0 300 98"
+      role="img"
+      aria-label={(roof ? 'Roof' : 'Wall') + ' ' + fmt(wall) + ' mm thick, frame ' + fmt(set) + ' mm in from the room side'}
+    >
+      <rect className="room" x="0" y={room} width="300" height={98 - room} />
+      <path className="wall" d={`M14 ${top}H104V${room}H14ZM196 ${top}H286V${room}H196Z`} />
+      <path className="shell" d={`M14 ${top}H104V${room}H14M286 ${top}H196V${room}H286`} />
+      <rect className="piece" x="104" y={y} width="92" height={frame} />
+      {door ? (
+        <path className="shell" d={`M104 ${y + frame}A58 58 0 0 0 162 ${y + frame + 58}`} />
+      ) : (
+        <line className="glass" x1="108" x2="192" y1={y + frame / 2} y2={y + frame / 2} />
+      )}
+      <path className="measure" d={`M292 ${top}V${room}M288 ${top}H296M288 ${room}H296`} />
+      <text x="290" y={top - 6} textAnchor="end">
+        {fmt(wall)}
+      </text>
+      {set > 0 ? (
+        <>
+          <path className="measure" d={`M86 ${y + frame}V${room}`} />
+          <text x="82" y={(y + frame + room) / 2 + 4} textAnchor="end">
+            {fmt(set)}
+          </text>
+        </>
+      ) : null}
+      <text className="caption" x="8" y={top - 7} textAnchor="start">
+        outside
+      </text>
+      <text className="caption" x="8" y="92" textAnchor="start">
+        room
+      </text>
+    </svg>
+  )
+}
 /** One thing in the room: what the furniture does about it, where it is and how big. */
 function ThingCard({
   intent: i,
@@ -190,6 +242,11 @@ function ThingCard({
   )
   const full = t.height === 0
   const right = Math.round(s.width - t.at - t.width)
+  const along = t.on === 'back' || t.on === 'slope'
+  const roof = t.on === 'slope'
+  const walled = inWall(t)
+  const sides = SIDES.filter(side => side.id !== 'slope' || (t.kind === 'window' && (roof || sloped(i))))
+  const { wall, set: setIn } = reveal(t)
   return (
     <section className="design-group thing-card" aria-label={name}>
       <button type="button" className="text-button" onClick={back}>
@@ -236,7 +293,7 @@ function ThingCard({
       <h4>Where is it?</h4>
       {t.kind !== 'beam' && t.kind !== 'wall' && t.kind !== 'column' && (
         <div className="segmented wall-side" role="group" aria-label="Which wall it is on">
-          {SIDES.map(side => (
+          {sides.map(side => (
             <button type="button" key={side.id} aria-pressed={t.on === side.id} onClick={() => set({ on: side.id })}>
               {side.label}
             </button>
@@ -244,20 +301,41 @@ function ThingCard({
         </div>
       )}
       <FieldGrid>
-        {field(t.on === 'back' ? 'From the left end' : 'Out from the corner', 'at')}
-        {t.on === 'back' ? (
+        {field(along ? 'From the left end' : 'Out from the corner', 'at')}
+        {along ? (
           <NumberField label="From the right end" value={right} onChange={v => set({ at: s.width - t.width - v })} unit={unit} missing={missing} />
         ) : (
           field('Up from the floor', 'y')
         )}
       </FieldGrid>
-      {t.on === 'back' && !full && t.kind !== 'door' && field('Up from the floor', 'y')}
+      {along && !full && t.kind !== 'door' && field(roof ? 'Bottom edge, up from the floor' : 'Up from the floor', 'y')}
       <h4>How big is it?</h4>
       <FieldGrid>
         {field('Width', 'width')}
-        {field('Sticks out', 'depth')}
+        {walled ? field(roof ? 'Length up the slope' : 'Height', 'height') : field('Sticks out', 'depth')}
       </FieldGrid>
-      {!full && field('Height', 'height')}
+      {!full && !walled && field('Height', 'height')}
+      {walled && (
+        <>
+          <h4>{roof ? 'In the roof' : 'In the wall'}</h4>
+          <FieldGrid>
+            <NumberField label={roof ? 'Roof thickness' : 'Wall thickness'} value={wall} onChange={v => set({ wall: v })} unit={unit} missing={missing} />
+            <NumberField
+              label={t.kind === 'door' ? 'Door set in from the room' : 'Frame set in from the room'}
+              value={setIn}
+              onChange={v => set({ set: v })}
+              unit={unit}
+              missing={missing}
+            />
+          </FieldGrid>
+          <RevealDiagram thing={t} />
+          <p className="hint">
+            {t.kind === 'door'
+              ? 'How far in from the room side of the wall the door sits: 0 when it is flush with the room side.'
+              : 'How far in from the room side the window frame sits: 0 when it is flush with the room side, the wall thickness less the frame when it is flush outside.'}
+          </p>
+        </>
+      )}
       {(t.kind === 'column' || t.kind === 'pipe') && (
         <Toggle
           label="Reaches the ceiling"

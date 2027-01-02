@@ -1,4 +1,5 @@
 import type { Profiles } from '../catalogue'
+import { ceilingAt } from '../ceiling'
 import { fmt, lift as liftOf, round, stretches, type Box, type Design, type Intent, type Issue, type Met, type Part } from '../model'
 import { isSolid, kindInfo, MIN_CASE, type Site, spaces, type Thing } from '../room'
 import { caseCover } from './bays'
@@ -281,6 +282,7 @@ function behindCase(met: Met[], c: CasePiece, i: Intent, setting: NonNullable<De
       continue
     }
     // On a side wall it is the end case's side panel that covers it, when that case stands at the wall.
+    if (thing.on === 'slope') continue
     const atWall = thing.on === 'left' ? c.x - setting.left < 60 : setting.right - (c.x + c.width) < 60
     if (!atWall || b.z + b.d <= 0 || b.z >= c.depth) continue
     const body = { ...b, x: round(thing.on === 'left' ? setting.left - c.x : setting.right - c.x - b.w) }
@@ -386,6 +388,10 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
   for (const m of d.setting!.met) {
     const { thing, box: b } = m
     const k = kindInfo(thing.kind)
+    if (thing.on === 'slope') {
+      roofWindowMet(m, d, i)
+      continue
+    }
     const behind =
       thing.on === 'back'
         ? overlap(b.x, b.x + b.w, 0, W) > EPS
@@ -461,6 +467,34 @@ function meetRoom(d: Design, pieces: Piece[], i: Intent, H: number): void {
         where + 'an opening in the ' + (thing.on === 'back' ? 'back' : 'side') + ' with room for a hand on the valve. Stand a tray under it in case it drips.'
     } else m.note = where + 'an opening in the ' + (thing.on === 'back' ? 'back' : 'side') + ' leaves it in reach.'
   }
+}
+
+/** Room a roof window needs between it and the furniture below: to open inward and let its light down. */
+const ROOF_ROOM = 150
+/** Say whether a roof window is over the furniture, and whether the furniture comes up so close that it blocks it. */
+function roofWindowMet(m: Met, d: Design, i: Intent): void {
+  const b = m.box
+  if (b.h <= 0) {
+    m.note = 'The ceiling does not slope, so this roof window has nowhere to go. Put it on a wall, or remove it.'
+    m.warn = true
+    return
+  }
+  const over = overlap(b.x, b.x + b.w, 0, i.width) > EPS && overlap(b.z, b.z + b.d, 0, i.depth) > EPS
+  if (!over) {
+    m.note = 'In the sloped ceiling, not over the furniture.'
+    return
+  }
+  // The ceiling is lowest where the window comes nearest the wall over the furniture.
+  const near = Math.min(b.z + b.d, i.depth)
+  const room = Math.round(Math.max(ceilingAt(i.ceiling, d.setting!.back - near) - d.height, i.ceiling.gap))
+  m.state = 'clear'
+  if (room < ROOF_ROOM) {
+    m.warn = true
+    m.note =
+      'The furniture comes within ' +
+      fmt(room) +
+      ' mm of this roof window, so it cannot open and loses light. Make the furniture lower or shallower here, or move the window up the slope.'
+  } else m.note = 'Over the furniture, in the sloped ceiling, with ' + fmt(room) + ' mm to spare.'
 }
 
 /** Turn every hinged leaf against the walls, columns and things beside the case, and say where one cannot open fully. */
